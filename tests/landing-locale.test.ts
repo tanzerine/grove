@@ -71,7 +71,7 @@ describe('the Korean landing is actually translated', () => {
     // Title and description are the highest-value strings on the marketing
     // site, and the ones most easily left English by translating only what
     // renders in the body.
-    const title = 'grove — AI agent that writes & auto-publishes SEO blog posts';
+    const title = 'Grove AI — AI agent that writes & auto-publishes SEO blog posts';
     expect(KO[title]).toBeTruthy();
     expect(KO[title]).not.toBe(title);
     expect(Object.keys(KO).some((k) => k.startsWith('grove is an AI marketing agent'))).toBe(true);

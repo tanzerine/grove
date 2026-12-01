@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   // route (privacy, blog, …). Canonicals are set per-page.
   openGraph: {
     type: 'website',
-    siteName: SITE.name,
+    siteName: SITE.entityName,
     title: SITE.title,
     description: SITE.description,
   },

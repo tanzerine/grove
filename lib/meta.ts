@@ -19,9 +19,45 @@ function clean(s?: string | null): string {
     .trim();
 }
 
+/** A cut shorter than this reads as a fragment, so a sentence boundary
+ *  before it is not used — the word-boundary cut with an ellipsis wins. */
+const MIN_SENTENCE = 70;
+
+/**
+ * Longest run of whole sentences in `s` that fits in `max`, or '' when none is
+ * at least MIN_SENTENCE long. Handles Latin (. ! ?) and CJK (。！？) stops.
+ */
+function wholeSentences(s: string, max = MAX): string {
+  const head = s.slice(0, max + 1);
+  let best = '';
+  const re = /[.!?。！？](?=\s|$)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(head))) {
+    const cut = head.slice(0, m.index + 1).trim();
+    if (cut.length <= max) best = cut;
+  }
+  return best.length >= MIN_SENTENCE ? best : '';
+}
+
+/**
+ * Cap at MAX. Prefer ending on a full sentence: 57 of grove's own 65 published
+ * posts shipped a description that stopped mid-clause with "…", which is what
+ * a searcher reads in the result before deciding whether to click.
+ */
 function cap(s: string): string {
   if (s.length <= MAX) return s;
+  const whole = wholeSentences(s);
+  if (whole) return whole;
   return s.slice(0, MAX - 1).replace(/\s+\S*$/, '').trimEnd() + '…';
+}
+
+/** A complete standalone line from the body that fits uncut, or ''. */
+function fittingTakeaway(body?: string | null): string {
+  for (const t of extractTakeaways(body ?? '')) {
+    const c = clean(t);
+    if (c.length >= 50 && c.length <= MAX) return c;
+  }
+  return '';
 }
 
 /**
@@ -44,7 +80,12 @@ export function deriveMetaDescription(opts: {
   promise?: string | null;
 }): string {
   const m = clean(opts.modelMeta);
-  if (m.length >= 50) return cap(m); // model gave us a usable description
+  if (m.length >= 50) {
+    // Model gave us a usable description. If it only fits by being cut
+    // mid-clause, a whole Key Takeaway is the better snippet.
+    if (m.length <= MAX) return m;
+    return wholeSentences(m) || fittingTakeaway(opts.body) || cap(m);
+  }
 
   // too short / empty → build from the strongest standalone line available
   const takeaway = clean(extractTakeaways(opts.body ?? '')[0]);
@@ -56,4 +97,16 @@ export function deriveMetaDescription(opts: {
     }) ?? '',
   );
   return cap(takeaway || promise || firstPara || m);
+}
+
+/**
+ * Repair a STORED description that an earlier cap() truncated mid-clause
+ * (ends in "…"). The original text is gone, so: keep its whole sentences if
+ * they say enough, else use a Key Takeaway that fits uncut, else leave it.
+ * Returns the input unchanged when it isn't truncated.
+ */
+export function repairMetaDescription(stored: string | null | undefined, body?: string | null): string {
+  const s = (stored ?? '').trim();
+  if (!s.endsWith('…')) return s;
+  return wholeSentences(s.slice(0, -1)) || fittingTakeaway(body) || s;
 }
