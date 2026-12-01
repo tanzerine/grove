@@ -1424,8 +1424,8 @@ export const KO: Record<string, string> = {
   /* ── landing · search result (lib/site.ts) ───────────────────────────────
      The <title> and meta description. What a Korean searcher reads BEFORE
      the page — the highest-value strings on the marketing site. */
-  'grove — AI agent that writes & auto-publishes SEO blog posts':
-    'grove — SEO 블로그 글을 쓰고 자동 발행하는 AI 에이전트',
+  'Grove AI — AI agent that writes & auto-publishes SEO blog posts':
+    'Grove AI — SEO 블로그 글을 쓰고 자동 발행하는 AI 에이전트',
   'grove is an AI marketing agent that researches the live SERP, writes blog posts in your voice, and auto-publishes them to your site — built to rank on Google and get cited by ChatGPT.':
     'grove는 실시간 검색 결과를 조사하고, 브랜드의 목소리로 블로그 글을 써서, 사이트에 자동으로 발행하는 AI 마케팅 에이전트입니다. 구글 상위 노출과 ChatGPT 인용을 목표로 만들었습니다.',
 

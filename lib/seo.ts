@@ -387,12 +387,15 @@ export function organizationNode(opts: {
   url: string;
   sameAs?: string[];
   description?: string;
+  /** Other names the entity is searched by (schema.org alternateName). */
+  alternateName?: string[];
 }): Record<string, unknown> {
-  const { id, name, url, sameAs, description } = opts;
+  const { id, name, url, sameAs, description, alternateName } = opts;
   return {
     '@type': 'Organization',
     '@id': id,
     name,
+    alternateName: alternateName && alternateName.length ? alternateName : undefined,
     url,
     description: description || undefined,
     sameAs: sameAs && sameAs.length ? sameAs : undefined,

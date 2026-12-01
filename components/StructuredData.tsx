@@ -21,21 +21,24 @@ export default function StructuredData() {
       // field is never filled by hand with a URL nobody verified.
       organizationNode({
         id: `${base}/#organization`,
-        name: SITE.name,
+        name: SITE.entityName,
+        alternateName: [...SITE.alternateNames],
         url: base,
         description: SITE.description,
       }),
       {
         '@type': 'WebSite',
         '@id': `${base}/#website`,
-        name: SITE.name,
+        name: SITE.entityName,
+        alternateName: [...SITE.alternateNames],
         url: base,
         publisher: { '@id': `${base}/#organization` },
       },
       {
         '@type': 'SoftwareApplication',
         '@id': `${base}/#software`,
-        name: SITE.name,
+        name: SITE.entityName,
+        alternateName: [...SITE.alternateNames],
         applicationCategory: 'BusinessApplication',
         applicationSubCategory: 'SEO & Content Marketing',
         operatingSystem: 'Web',
