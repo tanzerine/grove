@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeIcp, icpSeeds, buyerIntentSeeds, icpIsUsable, formatIcpForPrompt, type CustomerProfile } from '../lib/strategy/icp';
+import { normalizeIcp, icpSeeds, buyerIntentSeeds, adjacentSeeds, categorySeeds, icpIsUsable, formatIcpForPrompt, type CustomerProfile } from '../lib/strategy/icp';
 
 const icp = (over: Partial<CustomerProfile> = {}): CustomerProfile => ({
   segments: [], jobs: [], pains: [], triggers: [], vocabulary: [], objections: [], ...over,
@@ -226,5 +226,88 @@ describe('the buyer half of the profile', () => {
     const text = formatIcpForPrompt(icp({ vocabulary: ['a', 'b'], pains: ['c'], competitors: ['iconikai'], use_cases: ['3d app icon ios'] }));
     expect(text).toContain('compares against: iconikai');
     expect(text).toContain('needs it for: 3d app icon ios');
+  });
+});
+
+/**
+ * The attention map: the half of the profile that is NOT about the product's
+ * category. Every older field asks what the customer calls the problem grove
+ * solves, which is why every seed for grove's own blog led back into SEO.
+ */
+describe('attention map', () => {
+  it('parses adjacent jobs and drops any without phrases or without a bridge', () => {
+    const out = normalizeIcp({
+      vocabulary: ['a'],
+      category_terms: ['ai blog writer', '', 'seo agent'],
+      adjacent: [
+        { job: 'launching on product hunt', phrases: ['product hunt launch checklist', 'product hunt tips'], bridge: 'after launch day the landing page needs to be found' },
+        { job: 'no phrases', phrases: [], bridge: 'x leads to y' },
+        { job: 'no bridge', phrases: ['framer vs webflow'] },
+        'junk',
+      ],
+      communities: ['r/SaaS', 'Indie Hackers'],
+    });
+    expect(out.category_terms).toEqual(['ai blog writer', 'seo agent']);
+    expect(out.adjacent).toEqual([{
+      job: 'launching on product hunt',
+      phrases: ['product hunt launch checklist', 'product hunt tips'],
+      bridge: 'after launch day the landing page needs to be found',
+    }]);
+    expect(out.communities).toEqual(['r/SaaS', 'Indie Hackers']);
+  });
+
+  it('defaults the new fields to empty for profiles stored before they existed', () => {
+    const out = normalizeIcp({ vocabulary: ['a'] });
+    expect(out.adjacent).toEqual([]);
+    expect(out.category_terms).toEqual([]);
+  });
+
+  it('seeds adjacent work breadth-first, so a small cap still covers several jobs', () => {
+    const p = icp({
+      adjacent: [
+        { job: 'launch', phrases: ['product hunt launch checklist', 'launch tweet examples'], bridge: 'b' },
+        { job: 'site', phrases: ['framer vs webflow', 'add blog to framer'], bridge: 'b' },
+        { job: 'pricing', phrases: ['saas pricing page examples'], bridge: 'b' },
+      ],
+    });
+    expect(adjacentSeeds(p, { limit: 4 })).toEqual([
+      'product hunt launch checklist', 'framer vs webflow', 'saas pricing page examples', 'launch tweet examples',
+    ]);
+  });
+
+  it('never seeds the brand, and caps category seeds low — they are the crowded head', () => {
+    const p = icp({
+      category_terms: ['ai blog writer', 'grove alternative', 'seo agent', 'auto blogging', 'ai seo tool'],
+      adjacent: [{ job: 'x', phrases: ['grove pricing', 'framer seo'], bridge: 'b' }],
+    });
+    expect(categorySeeds(p, { brand: 'Grove' })).toEqual(['ai blog writer', 'seo agent', 'auto blogging']);
+    expect(adjacentSeeds(p, { brand: 'Grove' })).toEqual(['framer seo']);
+  });
+
+  it('shows the planner the rest of the customer\'s week, with where it leads', () => {
+    const text = formatIcpForPrompt(icp({
+      vocabulary: ['a', 'b'], pains: ['c'],
+      adjacent: [{ job: 'launching on product hunt', phrases: ['p'], bridge: 'the page needs to be found' }],
+      communities: ['r/SaaS'],
+    }));
+    expect(text).toContain('launching on product hunt — leads here when: the page needs to be found');
+    expect(text).toContain('reads and asks in: r/SaaS');
+  });
+
+  it('asks the model for the attention map', async () => {
+    vi.mocked(llmCall).mockResolvedValueOnce({ text: JSON.stringify({ vocabulary: ['a', 'b', 'c'] }), usage: {} as any });
+    await buildCustomerProfile(BIZ, 'en');
+    const call = vi.mocked(llmCall).mock.calls.at(-1)![0];
+    expect(call.system).toMatch(/"adjacent" is the rest of this person's week/);
+    expect(call.user).toContain('"category_terms"');
+    expect(call.maxTokens).toBeGreaterThanOrEqual(2200);
+  });
+});
+
+describe('buyerIntentSeeds competitor names', () => {
+  it('strips a query suffix from a name Search Console surfaced', () => {
+    const out = buyerIntentSeeds(icp(), { lang: 'en', knownCompetitors: ['groveai.io alternatives'], limit: 4 });
+    expect(out[0]).toBe('groveai.io alternative');
+    expect(out.join('|')).not.toMatch(/alternatives alternative/);
   });
 });

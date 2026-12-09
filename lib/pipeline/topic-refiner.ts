@@ -115,6 +115,9 @@ export async function refineTopic(
    *  (title, hook, angle, FAQ questions) are written in it, because the writer
    *  is told to use the title VERBATIM as the article's H1. */
   lang: LangCode = 'en',
+  /** For an ADJACENT slot (lib/strategy/territory.ts): the moment in the
+   *  reader's task where this business is the natural next step. */
+  bridge?: string,
 ): Promise<RefinedBrief> {
   const competitorList = context.competitor.map((s) => `- ${s.title}`).join('\n') || '(none)';
   const painList = context.pain.map((s) => `- ${s.title}`).join('\n') || '(none)';
@@ -188,7 +191,9 @@ Target audience: ${profile.business.target_audience}
 Value props: ${profile.business.value_props.join('; ') || 'unknown'}
 
 RAW TOPIC: "${rawTopic}"${langCommand ? ` (the topic is stored in English; the ARTICLE is not)` : ''}
-${targetKeyword?.trim() ? `\nTARGET SEARCH KEYWORD: "${targetKeyword.trim()}" — real demand this article should rank for. Work it naturally into the title and ensure the angle satisfies that search intent. Do NOT keyword-stuff; one natural use in the title/lead is enough.\n` : ''}${hasRepoKb ? `
+${targetKeyword?.trim() ? `\nTARGET SEARCH KEYWORD: "${targetKeyword.trim()}" — real demand this article should rank for. Work it naturally into the title and ensure the angle satisfies that search intent. Do NOT keyword-stuff; one natural use in the title/lead is enough.\n` : ''}${bridge?.trim() ? `
+ADJACENT TOPIC: the reader searched this while doing other work, not while shopping for ${profile.business.name}. The title and angle answer THEIR search, as a stranger would want it answered — no "I hate X" persona, no pivot to the product in the title. ${profile.business.name} enters once, at this moment: ${bridge.trim()}
+` : ''}${hasRepoKb ? `
 PRODUCT KNOWLEDGE (verified — extracted from the team's own repository ${repoKb!.repo}):
 ${repoKb!.product_summary ? `What it is: ${repoKb!.product_summary}` : ''}
 Documented features:

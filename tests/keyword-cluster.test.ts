@@ -196,6 +196,13 @@ describe('formatClustersForPrompt', () => {
   it('says so when there is no demand at all, instead of emitting an empty block', () => {
     expect(formatClustersForPrompt([])).toContain('no measured demand');
   });
+
+  it('tags the territory and carries an adjacent cluster\'s bridge to the planner', () => {
+    const [c] = buildClusters([kw('product hunt launch checklist', 300, 5)], { ceiling: 30 });
+    const out = formatClustersForPrompt([{ ...c, territory: 'adjacent', bridge: 'after launch day the page needs to be found' }]);
+    expect(out).toContain('"product hunt launch checklist" [adjacent]');
+    expect(out).toContain('bridge to the product: after launch day the page needs to be found');
+  });
 });
 
 describe('the long tail and the floor', () => {

@@ -81,7 +81,17 @@ export function parseSerpAuthority(item: any): SerpAuthority | null {
 
 // ── per slot: who holds each of the ten ───────────────────────────────────
 
-export type SerpSlot = { rank: number; host: string; domainRank: number | null; pageRank: number | null };
+export type SerpSlot = {
+  rank: number;
+  host: string;
+  domainRank: number | null;
+  pageRank: number | null;
+  /** The ranking URL and its title. Optional because snapshots parsed before
+   *  the territory check (lib/strategy/territory.ts) didn't keep them, and
+   *  the calibration reads host and rank only. */
+  url?: string;
+  title?: string;
+};
 
 export type SlotSnapshot = { at: string; slots: SerpSlot[] };
 
@@ -116,6 +126,8 @@ export function parseHistoricalSerp(json: any, now: Date = new Date()): SlotSnap
         host: String(it.domain).toLowerCase().replace(/^www\./, ''),
         domainRank: dr != null && dr > 0 ? dr : null,
         pageRank: pr,
+        ...(typeof it?.url === 'string' ? { url: it.url } : {}),
+        ...(typeof it?.title === 'string' ? { title: it.title } : {}),
       };
     })
     .sort((a: SerpSlot, b: SerpSlot) => a.rank - b.rank)

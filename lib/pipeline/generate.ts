@@ -199,7 +199,9 @@ async function generatePostInner(postId: string, opts: GenerateOptions = {}) {
   // If this post was materialized from a strategy slot, recover the slot's
   // validated target keyword so research + the refiner can aim the article at
   // real search demand. Ad-hoc posts (no slot) simply skip this.
-  const targetKeyword = await slotTargetKeyword((post as any).strategy_id, (post as any).slot_id);
+  // An adjacent slot also carries its bridge — where the product enters an
+  // article the reader came to for something else (lib/strategy/territory.ts).
+  const { targetKeyword, bridge } = await slotBrief((post as any).strategy_id, (post as any).slot_id);
 
   // Product knowledge extracted from the customer's connected GitHub repo
   // (nullable — most domains have none). Gives the refiner the tutorial /
@@ -275,7 +277,7 @@ async function generatePostInner(postId: string, opts: GenerateOptions = {}) {
     await appendLog(postId, 'topic_refiner', 'start', 'picking angle + title');
     try {
       brief = await withRetry(
-        () => refineTopic(topic, profile, context, targetKeyword, repoKb, lang.code), 'topic_refiner');
+        () => refineTopic(topic, profile, context, targetKeyword, repoKb, lang.code, bridge), 'topic_refiner');
       await appendLog(postId, 'topic_refiner', 'done', `${brief.format}: ${brief.title}`);
     } catch (e) { await failAt(postId, 'topic_refiner', e, keepLive); return; }
 
@@ -594,19 +596,21 @@ async function loadActiveStrategy(
   return { strategy, slot: best };
 }
 
-/** Recover the target_keyword the strategist assigned to this post's slot.
- *  Returns undefined for ad-hoc posts or when the slot has no keyword. */
-async function slotTargetKeyword(
+/** Recover the target_keyword (and, for an adjacent slot, the bridge) the
+ *  strategist assigned to this post's slot. Both undefined for ad-hoc posts. */
+async function slotBrief(
   strategyId?: string | null,
   slotId?: string | null,
-): Promise<string | undefined> {
-  if (!strategyId || !slotId) return undefined;
+): Promise<{ targetKeyword?: string; bridge?: string }> {
+  if (!strategyId || !slotId) return {};
   const sb = supabaseAdmin();
   const { data } = await sb
     .from('strategies').select('publishing_plan').eq('id', strategyId).maybeSingle();
   const plan = ((data as any)?.publishing_plan ?? []) as PostSlot[];
-  const kw = plan.find((s) => s.id === slotId)?.target_keyword?.trim();
-  return kw || undefined;
+  const slot = plan.find((s) => s.id === slotId);
+  const kw = slot?.target_keyword?.trim();
+  const bridge = slot?.territory === 'adjacent' ? slot.bridge?.trim() : undefined;
+  return { targetKeyword: kw || undefined, bridge: bridge || undefined };
 }
 
 // autopilotPublishAt lives in lib/strategy/schedule.ts (pure, unit-tested) — it
