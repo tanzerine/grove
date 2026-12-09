@@ -25,8 +25,15 @@ import {
   type PipelineHealth, type StoredDiagnosis,
 } from './diagnosis';
 import { needsWidening, widenSeeds, unmeasuredCandidates, recordMetrics, WIDEN_MIN_REMAINING_MS, WIDEN_SEED_LIMIT } from './widen';
-import { buildCustomerProfile, icpSeeds, buyerIntentSeeds, icpIsUsable, formatIcpForPrompt, type CustomerProfile } from './icp';
-import { gatherLabsDemand, keywordOverview } from '../keywords/dataforseo';
+import {
+  buildCustomerProfile, icpSeeds, buyerIntentSeeds, adjacentSeeds, categorySeeds, icpIsUsable, formatIcpForPrompt,
+  type CustomerProfile,
+} from './icp';
+import {
+  allocateSeeds, tagClusters, checkTerritories, pickClustersForPrompt, routeSlots, formatTerritoriesForPrompt,
+  TERRITORY_MIN_REMAINING_MS, type Territory, type TerritorySeed, type TerritoryReport, type ObservedQuery,
+} from './territory';
+import { gatherLabsDemand, keywordOverview, serpSnapshot } from '../keywords/dataforseo';
 import { gscResearchPlan, mergeRevealed, type GscResearchPlan } from '../keywords/gsc-seeds';
 import { latestSnapshot } from '../search-console/sync';
 import { selectKeywords, effectiveVolume, type ScoredKeyword } from '../keywords/opportunity';
@@ -91,6 +98,12 @@ export type PostSlot = {
   secondary_keywords?: string[];
   notes?: string;
   publish_date?: string;   // ISO instant this slot is slated to publish (UTC; UI renders local)
+  /** The part of the market this slot aims at (lib/strategy/territory.ts).
+   *  Stamped after the planner answers, from the cluster it targets. */
+  territory?: Territory;
+  /** For an adjacent slot: where the product enters the article. Carried to
+   *  the topic refiner so the brief places it there, not in the title. */
+  bridge?: string;
 };
 
 /**
@@ -139,6 +152,12 @@ export type Strategy = {
    * and the build fell back to the site profile's own description.
    */
   customer_profile?: CustomerProfile;
+  /**
+   * Which territories this domain can win this month and how the slots were
+   * split between them (strategies.territories, 0046). Null when the check
+   * didn't run (no measured demand, or not enough wall clock).
+   */
+  territories?: TerritoryReport | null;
 };
 
 /**
@@ -357,9 +376,15 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
   // Already in the searcher's language, so never localized. Fail-soft: a
   // domain without Search Console plans exactly as before.
   let gsc: GscResearchPlan = { seeds: [], competitors: [], revealed: [], junk: 0 };
+  // Every query the domain was shown for — the territory check's "seen"
+  // evidence (step 3 of lib/strategy/territory.ts reads positions by territory).
+  let gscRows: ObservedQuery[] = [];
   if (domainId) {
     try {
       const snap = await latestSnapshot(domainId);
+      gscRows = (snap.queries ?? []).map((r: any) => ({
+        query: String(r.key ?? ''), impressions: Number(r.impressions ?? 0), position: Number(r.position ?? 0),
+      }));
       gsc = gscResearchPlan(
         (snap.queries ?? []).map((r: any) => ({
           query: String(r.key ?? ''), impressions: Number(r.impressions ?? 0),
@@ -391,8 +416,31 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
   const buyerSeeds = buyerIntentSeeds(icp, {
     lang: pubLang.code, brand: profile.business.name, knownCompetitors: gsc.competitors, limit: 10,
   });
-  const allSeeds = [...new Set([...gsc.seeds, ...buyerSeeds, ...problemSeeds])];
-  const seeds = allSeeds.slice(0, 24);
+
+  // ── STEP 3⅞: the attention map's seeds, by territory ────────────────────
+  // The customer's ADJACENT work and the category's own name join the
+  // research, each with a reserved share of the cap — under the old single
+  // ordered list they would be last, and the cap would delete them before
+  // anything measured how winnable they are. See lib/strategy/territory.ts.
+  // A workaround is the customer's problem solved by hand, so it sits with
+  // the problem; competitor pairs and use cases are the buyer's ("money").
+  const workaroundSet = new Set((icp?.workarounds ?? []).map((w) => w.toLowerCase().replace(/\s+/g, ' ').trim()));
+  const nearSeeds = await localizeSeeds(adjacentSeeds(icp, { limit: 12, brand: profile.business.name }), pubLang.code);
+  // Research spends on three category names; tagging knows all of them.
+  const headSeeds = await localizeSeeds(categorySeeds(icp, { limit: 6, brand: profile.business.name }), pubLang.code);
+  const seedGroups = (wide: boolean) => [
+    { territory: null, seeds: gsc.seeds, reserve: 8 },
+    { territory: 'money' as Territory, seeds: buyerSeeds.filter((b) => !workaroundSet.has(b)), reserve: 5 },
+    { territory: 'problem' as Territory, seeds: [...buyerSeeds.filter((b) => workaroundSet.has(b)), ...problemSeeds], reserve: 5 },
+    { territory: 'adjacent' as Territory, seeds: wide ? nearSeeds : nearSeeds.slice(0, 6), reserve: 6 },
+    { territory: 'category' as Territory, seeds: wide ? headSeeds : headSeeds.slice(0, 3), reserve: 2 },
+  ];
+  // What every keyword is matched against for its territory — the full lists,
+  // so a keyword found by the widening round is tagged too.
+  const taggedSeeds: TerritorySeed[] = allocateSeeds(seedGroups(true), Infinity);
+  const allSeeds = taggedSeeds.map((t) => t.seed);
+  const seeds = allocateSeeds(seedGroups(false), 28).map((t) => t.seed);
+  const seedSet = new Set(seeds);
   const brands = [profile.business.name, hostLabel(input.hostname)].filter(Boolean);
   // Wall clock left for this build, for steps that are optional.
   const timeLeft = () => input.budgetMs == null ? Infinity : input.budgetMs - (Date.now() - researchStartedAt);
@@ -406,6 +454,11 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
   // volume there is no floor to hold anyone to.
   let gatePool: ScoredKeyword[] = [];
   let gateClusters: KeywordCluster[] = [];
+  // Everything that survived screening, tagged — the routing step's spares.
+  let routeClusters: KeywordCluster[] = [];
+  let territoryReport: TerritoryReport | null = null;
+  // Where the screen placed the domain's own Search Console queries.
+  let placedQueries = new Map<string, Territory | null>();
   try {
     // DataForSEO Labs carries volume AND difficulty; Autocomplete carries
     // neither and is a head-term service besides (four-word ceiling, measured
@@ -491,11 +544,11 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
     // than as buildClusters' minTotalVolume because the exception reads the
     // pillar, and before the 80-cluster cut so a sub-floor cluster can't
     // take a place a real one needed.
-      const built = buildClusters(pool, {
+      const built = tagClusters(buildClusters(pool, {
         membersOnly: measured ? selection.longTail : [],
       })
         .filter((c) => !measured || demandFloor(c.totalVolume, c.pillar.keyword) != null)
-        .slice(0, 80);
+        .slice(0, 80), taggedSeeds);
       return { selection, measured, built };
     };
     let { selection, measured, built } = clusterize(scored);
@@ -507,14 +560,10 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
     // cluster; the dropped ones are written to the ledger with the reason so
     // the owner can see why they were passed over and next month's build
     // doesn't propose them again. See lib/keywords/relevance.ts.
-    const screened = await screenClusters(built, { business: profile.business, icp });
-    if (domainId && screened.dropped.length) {
-      await markRejected(
-        domainId,
-        screened.dropped.flatMap((d) => [d.cluster.pillar.keyword, ...d.cluster.members.map((m) => m.keyword)]),
-        'off_topic',
-      );
-    }
+    const ownQueries = gscRows.filter((q) => q.query && q.impressions >= 10 && !isBrandQuery(q.query, brands));
+    const screened = await screenClusters(built, { business: profile.business, icp, observed: ownQueries });
+    if (domainId) await rejectScreened(domainId, screened);
+    placedQueries = screened.placed ?? new Map();
     // Twice the month's slots so the planner can still balance intent across
     // pillars rather than being handed a pre-decided plan. buildClusters
     // sorted by score, so this keeps the best of what survived.
@@ -531,7 +580,7 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
           `but only ${Math.round(timeLeft() / 1000)}s left — not widening research`);
       } else {
         const extraSeeds = widenSeeds([
-          ...allSeeds.slice(24),
+          ...allSeeds.filter((x) => !seedSet.has(x)),
           ...buyerIntentSeeds(icp, {
             lang: pubLang.code, brand: profile.business.name, knownCompetitors: gsc.competitors, limit: 25,
           }),
@@ -559,13 +608,7 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
           const droppedBefore = new Set(screened.dropped.map((d) => key(d.cluster)));
           const fresh = built.filter((c) => !keptBefore.has(key(c)) && !droppedBefore.has(key(c)));
           const screened2 = await screenClusters(fresh, { business: profile.business, icp });
-          if (domainId && screened2.dropped.length) {
-            await markRejected(
-              domainId,
-              screened2.dropped.flatMap((d) => [d.cluster.pillar.keyword, ...d.cluster.members.map((m) => m.keyword)]),
-              'off_topic',
-            );
-          }
+          if (domainId) await rejectScreened(domainId, screened2);
           const keptNow = new Set([...keptBefore, ...screened2.kept.map(key)]);
           // buildClusters' order is score order, so the merged list stays ranked.
           // A first-pass cluster whose pillar no longer leads a cluster keeps its
@@ -578,7 +621,39 @@ export async function buildStrategy(input: BuildStrategyInput): Promise<Strategy
     }
     if (measured) winnable = { clusters: kept.length, widened };
 
-    const clusters = kept.slice(0, Math.max(monthlyPostCount * 2, 12));
+    // ── STEP 5½: territories — where this domain can win, and the split ──
+    // Read who holds the top 10 for each territory's best clusters, judge
+    // each territory against the domain's own Search Console first, and
+    // split the month's slots. Optional work: skipped when the clock is
+    // short, and then the plan is built exactly as before.
+    routeClusters = kept;
+    if (measured && kept.some((c) => c.territory)) {
+      if (timeLeft() < TERRITORY_MIN_REMAINING_MS) {
+        console.warn(`[buildStrategy] only ${Math.round(timeLeft() / 1000)}s left — skipping the territory check`);
+      } else {
+        try {
+          territoryReport = await checkTerritories({
+            clusters: kept,
+            observed: gscRows
+              .filter((q) => q.query && !isBrandQuery(q.query, brands))
+              .map((q) => (placedQueries.has(q.query) ? { ...q, territory: placedQueries.get(q.query) } : q)),
+            seeds: taggedSeeds,
+            ownHost: input.hostname ?? null,
+            totalSlots: monthlyPostCount,
+            fetchSerp: (kw) => serpSnapshot(kw, pubLang.code, { timeoutMs: 10_000 }),
+            timeoutMs: 15_000,
+          });
+          console.log(`[buildStrategy] territories for ${profile.business.name}: ` +
+            territoryReport.verdicts.map((v) => `${v.territory} ${v.status}/${v.evidence} (${v.clusters} clusters` +
+              `${territoryReport!.budget ? `, ${territoryReport!.budget.slots[v.territory]} slots` : ''})`).join('; '));
+        } catch (err) {
+          console.warn(`[buildStrategy] territory check failed for ${profile.business.name}: ${String((err as any)?.message ?? err)}`);
+        }
+      }
+    }
+
+    const closedTerritories = (territoryReport?.verdicts ?? []).filter((v) => v.status === 'closed').map((v) => v.territory);
+    const clusters = pickClustersForPrompt(kept, territoryReport?.budget ?? null, Math.max(monthlyPostCount * 2, 12), closedTerritories);
     clusterCount = clusters.length;
     if (measured) {
       gatePool = scored;
@@ -759,7 +834,9 @@ ${progressMd?.trim() ? progressMd.trim().slice(-4000) : '(no weekly history yet)
 WHO YOU ARE WRITING FOR (inferred customer profile — plan for this person, not for the company):
 ${formatIcpForPrompt(icp)}
 
-MEASURED DEMAND — keyword clusters, best opportunity first.
+${formatTerritoriesForPrompt(territoryReport) ? `${formatTerritoriesForPrompt(territoryReport)}
+
+` : ''}MEASURED DEMAND — keyword clusters, best opportunity first.
 ONE CLUSTER IS ONE ARTICLE. Target the pillar keyword; satisfy the "also covers"
 phrases in the same piece. KD is 0-100 ranking difficulty (lower is winnable);
 "cluster total" is the monthly searches that one article can reach, which is the
@@ -778,7 +855,7 @@ phrase searched by people who will never need this business is not demand for
 it, and an article bent to fit one is an article nobody who matters reads.
 If fewer relevant clusters remain than slots, plan FEWER slots.` : ''}
 
-TOPIC RULE: at most ONE slot this month may be about ${profile.business.name} itself. Every other slot targets a problem the audience searches for, with a target_keyword a stranger would actually type. "${profile.business.name}" is not a keyword.
+TOPIC RULE: at most ONE slot this month may be about ${profile.business.name} itself. Every other slot targets something the audience searches for — their problem, their comparisons, or their adjacent work — with a target_keyword a stranger would actually type. "${profile.business.name}" is not a keyword.
 
 ALREADY COVERED (don't repeat these topics/keywords):
 ${alreadyCovered?.length ? alreadyCovered.slice(0, 60).join(', ') : '(nothing on file)'}
@@ -852,6 +929,23 @@ ${langRule}` : ''}`;
       console.warn(`[buildStrategy] slot gate failed, plan kept as the model wrote it: ${String((err as any)?.message ?? err)}`);
     }
   }
+
+  // ── Territories, on the plan itself ─────────────────────────────────────
+  // Stamp every slot with its territory and bridge, and move any slot past a
+  // CLOSED territory's budget onto a winnable cluster. Without a report this
+  // only stamps — the bridge still has to reach the article brief.
+  if (routeClusters.length && strategy.publishing_plan.length) {
+    const routed = routeSlots(
+      strategy.publishing_plan,
+      routeClusters,
+      territoryReport?.verdicts ?? [],
+      territoryReport?.budget ?? { slots: { category: 0, problem: 0, money: 0, adjacent: 0 }, short: false },
+      taggedSeeds,
+    );
+    strategy.publishing_plan = routed.slots;
+    if (routed.changes.length) console.log(`[buildStrategy] territory routing: ${routed.changes.join('; ')}`);
+  }
+  strategy.territories = territoryReport;
 
   // A plan with no calendar is not a plan — it is a row that makes the month
   // read as COVERED while publishing nothing, which is worse than no row at
@@ -1019,4 +1113,23 @@ export function normalizePillar(p: Pillar): Pillar {
       }
     : { editorial: 0.3, contextual: 0.5, conversion: 0.2 };
   return { ...p, intent_mix: normalized };
+}
+
+/**
+ * Write the screen's drops to the ledger with the right reason. An adjacent
+ * cluster dropped for having no bridge is `no_bridge`, not `off_topic` — it
+ * may be exactly on topic for the customer, just not a road to the business,
+ * and the owner reading the ledger should see which. A drop because the
+ * screen itself was unavailable is not a verdict and is not recorded.
+ */
+async function rejectScreened(
+  domainId: string,
+  screened: { dropped: { cluster: KeywordCluster; why: string }[]; failed: boolean },
+): Promise<void> {
+  if (screened.failed || !screened.dropped.length) return;
+  const words = (d: { cluster: KeywordCluster }) => [d.cluster.pillar.keyword, ...d.cluster.members.map((m) => m.keyword)];
+  const noBridge = screened.dropped.filter((d) => d.why.startsWith('adjacent topic with no honest bridge'));
+  const offTopic = screened.dropped.filter((d) => !noBridge.includes(d));
+  if (offTopic.length) await markRejected(domainId, offTopic.flatMap(words), 'off_topic');
+  if (noBridge.length) await markRejected(domainId, noBridge.flatMap(words), 'no_bridge');
 }

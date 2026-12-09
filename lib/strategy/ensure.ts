@@ -293,6 +293,16 @@ export async function ensureMonthlyStrategy(
         .eq('id', (stored as any).id);
     }
 
+    // Where this domain can win and how the month was split
+    // (strategies.territories, 0046). Same shape and reasoning as the two
+    // above: a column that hasn't landed yet costs the report, never the plan.
+    if (strategy.territories && (stored as any)?.id) {
+      await sb
+        .from('strategies')
+        .update({ territories: strategy.territories })
+        .eq('id', (stored as any).id);
+    }
+
     // Why the strategy tier didn't build this one (strategies.fallback_reason,
     // 0043) — same shape, same reasoning. Written only when there IS a reason,
     // so a clean top-tier build costs no extra round trip. Truncated because

@@ -52,6 +52,15 @@ export type KeywordCluster = {
   difficulty: number | null;
   /** totalVolume × winProbability(difficulty). Estimated monthly impressions. */
   score: number;
+  /** Which part of the market this cluster sits in — the category itself, the
+   *  customer's problem, the buyer's comparisons, or the customer's adjacent
+   *  work. Set by the strategy build (lib/strategy/territory.ts); absent on
+   *  clusters built anywhere else. */
+  territory?: import('../strategy/territory').Territory;
+  /** For an adjacent cluster: the moment in that reader's task where this
+   *  business is the natural next step. Written by the relevance screen; an
+   *  adjacent cluster without one is dropped. */
+  bridge?: string;
 };
 
 /**
@@ -279,12 +288,15 @@ export function formatClustersForPrompt(clusters: KeywordCluster[]): string {
   };
   return clusters
     .map((c, i) => {
-      const head = `C${i + 1}. "${c.pillar.keyword}" — KD ${c.difficulty ?? '?'}, ${n(c.pillar.volume)}/mo` +
+      const head = `C${i + 1}. "${c.pillar.keyword}"${c.territory ? ` [${c.territory}]` : ''} — KD ${c.difficulty ?? '?'}, ${n(c.pillar.volume)}/mo` +
         (c.members.length ? `, cluster total ${n(c.totalVolume)}/mo` : '') +
         (c.pillar.intent ? `, ${c.pillar.intent}` : '') + seen(c.pillar);
-      if (!c.members.length) return head;
-      const also = c.members.map((m) => `${m.keyword} (${n(m.volume)})`).join(', ');
-      return `${head}\n    also covers: ${also}`;
+      const lines = [head];
+      if (c.members.length) lines.push(`    also covers: ${c.members.map((m) => `${m.keyword} (${n(m.volume)})`).join(', ')}`);
+      // The bridge is the brief for an adjacent article: where the product
+      // enters a piece the reader came to for something else.
+      if (c.bridge) lines.push(`    bridge to the product: ${c.bridge}`);
+      return lines.join('\n');
     })
     .join('\n');
 }

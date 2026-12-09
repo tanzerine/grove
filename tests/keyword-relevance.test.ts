@@ -11,7 +11,7 @@ vi.mock('../lib/llm', () => ({
   extractJson: (text: string) => JSON.parse(text),
 }));
 import { llmCall } from '../lib/llm';
-import { describeClusters, parseVerdicts, applyVerdicts, screenClusters } from '../lib/keywords/relevance';
+import { describeClusters, parseVerdicts, applyVerdicts, parseBridges, applyBridges, parseClusterTerritories, parsePlaced, screenClusters } from '../lib/keywords/relevance';
 import type { KeywordCluster } from '../lib/keywords/cluster';
 
 const kw = (keyword: string, volume: number, difficulty: number): KeywordCluster['pillar'] =>
@@ -120,5 +120,148 @@ describe('screenClusters', () => {
     const out = await screenClusters([], { business: BIZ });
     expect(out).toEqual({ kept: [], dropped: [], failed: false });
     expect(llmCall).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The bridge test: an adjacent cluster is a search the customer makes while
+ * doing other work, and it earns a slot only with an honest moment where the
+ * business becomes the next step. Without one it is traffic for nothing.
+ */
+describe('bridge test', () => {
+  const ADJ: KeywordCluster[] = [
+    { ...cluster('product hunt launch checklist', 900, 8), territory: 'adjacent' },
+    { ...cluster('framer vs webflow', 2400, 20), territory: 'adjacent' },
+    { ...cluster('content marketing for b2b', 1900, 18), territory: 'problem' },
+    cluster('how to price a saas', 700, 12),
+  ];
+
+  it('parses bridges, treating an empty or too-short sentence as none', () => {
+    const b = parseBridges({ verdicts: [
+      { c: 1, relevant: true, bridge: 'after launch day the landing page needs to be found' },
+      { c: 2, relevant: true, bridge: null },
+      { c: 3, relevant: true },
+      { c: 4, relevant: true, adjacent: true, bridge: 'ok' },
+      { c: 9, bridge: 'out of range sentence here' },
+    ] }, 4);
+    expect(b.get(1)).toEqual({ bridge: 'after launch day the landing page needs to be found', adjacent: false });
+    expect(b.get(2)).toEqual({ bridge: null, adjacent: false });
+    expect(b.has(3)).toBe(false);
+    expect(b.get(4)).toEqual({ bridge: null, adjacent: true });
+    expect(b.has(9)).toBe(false);
+  });
+
+  it('drops adjacent clusters without a bridge, and tags the ones the model found adjacent', () => {
+    const idx = new Map(ADJ.map((c, i) => [c, i + 1]));
+    const out = applyBridges(ADJ, new Map([
+      [1, { bridge: 'after launch day the landing page needs to be found', adjacent: false }],
+      [2, { bridge: null, adjacent: false }],
+      [4, { bridge: 'the pricing page is the first page that has to rank', adjacent: true }],
+    ]), (c) => idx.get(c) ?? 0);
+    expect(out.kept.map((c) => c.pillar.keyword)).toEqual(['product hunt launch checklist', 'content marketing for b2b', 'how to price a saas']);
+    expect(out.kept[0].bridge).toMatch(/after launch day/);
+    expect(out.kept[2]).toMatchObject({ territory: 'adjacent', bridge: 'the pricing page is the first page that has to rank' });
+    expect(out.dropped).toEqual([{ cluster: ADJ[1], why: 'adjacent topic with no honest bridge to the business' }]);
+  });
+
+  it('screens relevance and bridges in one call, and shows the model the customer\'s other work', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.mocked(llmCall).mockResolvedValueOnce({
+      text: JSON.stringify({ verdicts: [
+        { c: 1, relevant: true, bridge: 'after launch day the landing page needs to be found' },
+        { c: 2, relevant: true, bridge: null },
+        { c: 3, relevant: true },
+        { c: 4, relevant: false, why: 'not this customer' },
+      ] }),
+      usage: {} as any,
+    });
+    const icpWithWeek = {
+      segments: [{ name: 'solo founder', situation: 'ships alone' }], jobs: [], pains: [], triggers: [], vocabulary: [], objections: [],
+      adjacent: [{ job: 'launching on product hunt', phrases: ['product hunt launch checklist'], bridge: 'the page needs to be found' }],
+    };
+    const out = await screenClusters(ADJ, { business: BIZ, icp: icpWithWeek });
+    expect(out.kept.map((c) => c.pillar.keyword)).toEqual(['product hunt launch checklist', 'content marketing for b2b']);
+    expect(out.dropped.map((d) => d.why)).toEqual(['not this customer', 'adjacent topic with no honest bridge to the business']);
+    const call = vi.mocked(llmCall).mock.calls.at(-1)![0];
+    expect(call.user).toContain('C1. "product hunt launch checklist" [adjacent]');
+    expect(call.user).toContain('launching on product hunt — leads to the business when: the page needs to be found');
+    expect(call.system).toMatch(/bridge/);
+  });
+
+  it('drops adjacent clusters when the screen is unavailable — no bridge was checked', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(llmCall).mockRejectedValueOnce(new Error('timeout'));
+    const out = await screenClusters(ADJ, { business: BIZ, icp: null });
+    expect(out.failed).toBe(true);
+    expect(out.kept.map((c) => c.pillar.keyword)).toEqual(['content marketing for b2b', 'how to price a saas']);
+  });
+});
+
+/**
+ * Placing what seeds cannot: grove's own Search Console was all natural-
+ * language queries ("how to get cited by chatgpt", 542 impressions at
+ * position 62) that contain no seed phrase, so the territory check never saw
+ * the one piece of evidence that its category was closed.
+ */
+describe('territory placement', () => {
+  it('reads cluster territories and ignores values that are not territories', () => {
+    const m = parseClusterTerritories({ verdicts: [
+      { c: 1, territory: 'money' }, { c: 2, territory: 'nonsense' }, { c: 9, territory: 'problem' }, { c: 3 },
+    ] }, 3);
+    expect([...m.entries()]).toEqual([[1, 'money']]);
+  });
+
+  it('records "other" as an explicit null, distinct from not placed', () => {
+    const m = parsePlaced({ queries: [{ q: 1, territory: 'problem' }, { q: 2, territory: 'other' }, { q: 7, territory: 'money' }] }, ['a', 'b', 'c']);
+    expect(m.get('a')).toBe('problem');
+    expect(m.get('b')).toBeNull();
+    expect(m.has('c')).toBe(false);
+  });
+
+  it('shows the model the domain\'s top queries, places them, and tags untagged clusters before the bridge test', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.mocked(llmCall).mockResolvedValueOnce({
+      text: JSON.stringify({
+        verdicts: [
+          { c: 1, relevant: true, territory: 'money' },
+          { c: 2, relevant: true, territory: 'adjacent', bridge: null },
+        ],
+        queries: [{ q: 1, territory: 'problem' }, { q: 2, territory: 'other' }],
+      }),
+      usage: {} as any,
+    });
+    const out = await screenClusters(
+      [cluster('jasper alternative', 900, 10), cluster('framer vs webflow', 600, 9)],
+      {
+        business: BIZ, icp: null,
+        observed: [
+          { query: 'grove ai', impressions: 105, position: 21.9 },
+          { query: 'how to get cited by chatgpt', impressions: 542, position: 62.1 },
+        ],
+      },
+    );
+    expect(out.kept).toHaveLength(1);
+    expect(out.kept[0]).toMatchObject({ territory: 'money' });
+    expect(out.dropped[0].why).toMatch(/no honest bridge/);       // adjacent by the model's word, so bridged or gone
+    // Sorted by impressions, so Q1 is the 542-impression query.
+    expect(out.placed?.get('how to get cited by chatgpt')).toBe('problem');
+    expect(out.placed?.get('grove ai')).toBeNull();
+    const call = vi.mocked(llmCall).mock.calls.at(-1)![0];
+    expect(call.user).toContain('Q1. "how to get cited by chatgpt" — 542 impressions, position 62');
+  });
+
+  it('lets the model correct a seed\'s guess — the category head found by a problem seed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(llmCall).mockResolvedValueOnce({
+      text: JSON.stringify({ verdicts: [{ c: 1, relevant: true, territory: 'category' }, { c: 2, relevant: true }] }),
+      usage: {} as any,
+    });
+    const out = await screenClusters(
+      [{ ...cluster('ai marketing tool', 12460, 2), territory: 'problem' }, { ...cluster('ai seo content', 300, 8), territory: 'problem' }],
+      { business: BIZ, icp: null },
+    );
+    expect(out.kept.map((c) => c.territory)).toEqual(['category', 'problem']);
   });
 });

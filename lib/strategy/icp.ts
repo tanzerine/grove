@@ -64,11 +64,45 @@ export type CustomerProfile = {
   /** Where the output goes, as a search phrase: "3d icons for saas landing
    *  page", "3d app icon ios". */
   use_cases?: string[];
+  /**
+   * The ATTENTION MAP — the three below were added 2026-12-09, after the
+   * same pipeline earned oveners.com 111 clicks a month and trygroveai.com 2.
+   *
+   * Every field above answers "what does this person call the problem we
+   * solve", so every seed they produce lands inside the product's own
+   * category. For a design tool that was survivable by luck: a designer's
+   * workarounds are OTHER tools' tutorials (Photoshop, Figma plugins,
+   * Midjourney), and those results pages are winnable. For grove, the
+   * workarounds for an SEO problem are more SEO, and every seed led back into
+   * results pages owned by the companies that sell SEO.
+   *
+   * These ask the other question: what does this person search for the rest
+   * of the week, when they are NOT thinking about this category?
+   */
+  /** What people type for the product CATEGORY itself ("ai blog writer",
+   *  "seo agent"). Usually the crowded head; measured, not avoided. */
+  category_terms?: string[];
+  /** Jobs this person does that are not this category, each with the search
+   *  phrases they would type and the moment it leads to needing the product. */
+  adjacent?: AdjacentJob[];
+  /** Where they read and ask — named communities, forums, newsletters. */
+  communities?: string[];
+};
+
+export type AdjacentJob = {
+  /** "launching on product hunt", "pricing freelance design work". */
+  job: string;
+  /** Search phrases for that job, 2-6 words each. */
+  phrases: string[];
+  /** One sentence: the moment in that job where this product is the natural
+   *  next step. A hypothesis — the relevance screen checks it per cluster. */
+  bridge: string;
 };
 
 const EMPTY: CustomerProfile = {
   segments: [], jobs: [], pains: [], triggers: [], vocabulary: [], objections: [],
   competitors: [], workarounds: [], use_cases: [],
+  category_terms: [], adjacent: [], communities: [],
 };
 
 const strs = (v: unknown, cap: number): string[] =>
@@ -104,6 +138,20 @@ export function normalizeIcp(raw: unknown): CustomerProfile {
     competitors: strs(r.competitors, 6),
     workarounds: strs(r.workarounds, 6),
     use_cases: strs(r.use_cases, 6),
+    category_terms: strs(r.category_terms, 6),
+    adjacent: Array.isArray(r.adjacent)
+      ? r.adjacent
+          .map((a: any) => ({
+            job: typeof a?.job === 'string' ? a.job.trim() : '',
+            phrases: strs(a?.phrases, 4),
+            bridge: typeof a?.bridge === 'string' ? a.bridge.trim() : '',
+          }))
+          // A job with no phrases cannot seed research, and one with no
+          // bridge is the thing this field exists to filter out.
+          .filter((a) => a.job && a.phrases.length && a.bridge)
+          .slice(0, 6)
+      : [],
+    communities: strs(r.communities, 6),
   };
 }
 
@@ -189,7 +237,10 @@ export function buyerIntentSeeds(
   const names: string[] = [];
   const nameSeen = new Set<string>();
   for (const n of [...(opts.knownCompetitors ?? []), ...(icp?.competitors ?? [])]) {
-    const k = (n ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+    // A name Search Console surfaced can arrive as the query it came in
+    // ("groveai.io alternatives"), which produced "… alternatives alternative".
+    const k = (n ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+      .replace(/\s+(alternatives?|competitors?|vs\.?|versus|reviews?|pricing)$/, '').trim();
     if (!k || nameSeen.has(k) || isBrandTerm(k, opts.brand)) continue;
     nameSeen.add(k);
     names.push(k);
@@ -199,6 +250,60 @@ export function buyerIntentSeeds(
   }
   for (const w of icp?.workarounds ?? []) if (push(w)) return out;
   for (const u of icp?.use_cases ?? []) if (push(u)) return out;
+  return out;
+}
+
+/** Lower-case, collapse whitespace, cap length — the shared shape of a seed. */
+function seedShape(raw: string, brand?: string | null): string | null {
+  const s = (raw ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!s || s.length < 3 || s.split(' ').length > 6) return null;
+  if (isBrandTerm(s, brand)) return null;
+  return s;
+}
+
+/**
+ * Seeds for the customer's ADJACENT work — the searches they make when they
+ * are not thinking about this category. Round-robin across jobs rather than
+ * job by job, so a cap of six covers six jobs' first phrases before any job
+ * gets a second: the point is breadth of territory, and the territory check
+ * decides which of them are worth a slot.
+ *
+ * Phrases pass through as written, like workarounds: Labs exact-matches a
+ * phrase in order, and "product hunt launch checklist" is one query.
+ */
+export function adjacentSeeds(
+  icp: CustomerProfile | null | undefined,
+  opts: { limit?: number; brand?: string | null } = {},
+): string[] {
+  const limit = opts.limit ?? 6;
+  const jobs = icp?.adjacent ?? [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const depth = Math.max(0, ...jobs.map((j) => j.phrases.length));
+  for (let i = 0; i < depth && out.length < limit; i++) {
+    for (const j of jobs) {
+      const s = seedShape(j.phrases[i] ?? '', opts.brand);
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
+}
+
+/** Seeds for the category's own name. Few on purpose: these are the head
+ *  terms, measured so the territory check can see how crowded they are. */
+export function categorySeeds(
+  icp: CustomerProfile | null | undefined,
+  opts: { limit?: number; brand?: string | null } = {},
+): string[] {
+  const out: string[] = [];
+  for (const raw of icp?.category_terms ?? []) {
+    const s = seedShape(raw, opts.brand);
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= (opts.limit ?? 3)) break;
+  }
   return out;
 }
 
@@ -255,7 +360,20 @@ Rules:
   list empty rather than invent one.
 - "workarounds" and "use_cases" are SEARCH PHRASES (2-6 words), the way the
   query would be typed: "3d icon in illustrator", "3d icons for saas landing
-  page" — not sentences.`;
+  page" — not sentences.
+- "category_terms" are what people type for the KIND of product this is
+  ("invoicing software", "ai logo maker") — 2-4 words, no brand names.
+- "adjacent" is the rest of this person's week: jobs they do and tools they
+  use that are NOT this product category and NOT its synonyms, especially
+  around the moments in "triggers". For each job give 2-4 search phrases they
+  would type (2-6 words) and a "bridge": one honest sentence naming the moment
+  in that job where this product becomes the natural next step. If you cannot
+  write an honest bridge, leave the job out. Example, for an invoicing tool
+  for freelancers: job "pricing a design project", phrases ["how to price
+  logo design", "freelance design rates"], bridge "once the price is agreed,
+  the invoice is the next thing they send". Give 3-6 jobs.
+- "communities" are named places this person reads or asks for help
+  (a subreddit, a forum, a newsletter). Leave empty rather than guess.`;
 
   const user = `${languageCommand(lg)}
 
@@ -278,11 +396,16 @@ Return JSON only:
   "objections": ["what stops them committing"],
   "competitors": ["named products they would compare against"],
   "workarounds": ["how they get the result today without this, as a search phrase"],
-  "use_cases":   ["where the output goes, as a search phrase"]
+  "use_cases":   ["where the output goes, as a search phrase"],
+  "category_terms": ["what they call this kind of product"],
+  "adjacent":    [{ "job": "a job outside this category", "phrases": ["search phrase"], "bridge": "the moment it leads to this product" }],
+  "communities": ["named places they read or ask"]
 }`;
 
   try {
-    const { text } = await llmCall({ system, user, maxTokens: 1500, timeoutMs: opts.timeoutMs ?? 60_000 });
+    // 2200, not 1500: the attention map adds three fields, and a profile cut
+    // off mid-JSON salvages the early fields and silently loses the new ones.
+    const { text } = await llmCall({ system, user, maxTokens: 2200, timeoutMs: opts.timeoutMs ?? 60_000 });
     const icp = normalizeIcp(extractJson<unknown>(text));
     if (!icpIsUsable(icp)) {
       console.warn(`[icp] profile for ${biz.name ?? '?'} came back too thin to research from (` +
@@ -314,5 +437,10 @@ export function formatIcpForPrompt(icp: CustomerProfile | null | undefined): str
   if (icp.competitors?.length) lines.push(`compares against: ${icp.competitors.slice(0, 6).join(', ')}`);
   if (icp.workarounds?.length) lines.push(`does it today by: ${icp.workarounds.slice(0, 4).join(' · ')}`);
   if (icp.use_cases?.length) lines.push(`needs it for: ${icp.use_cases.slice(0, 4).join(' · ')}`);
+  if (icp.adjacent?.length) {
+    lines.push(`the rest of their week (adjacent work, not this category):`);
+    for (const a of icp.adjacent.slice(0, 6)) lines.push(`  · ${a.job} — leads here when: ${a.bridge}`);
+  }
+  if (icp.communities?.length) lines.push(`reads and asks in: ${icp.communities.slice(0, 6).join(', ')}`);
   return lines.join('\n');
 }
