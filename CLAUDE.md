@@ -182,6 +182,17 @@ and `ko` have been exercised end to end**; `es`/`zh` are wired but unproven.
   appended CTA) as a defect, flagged `language_consistency` at severity block,
   and had the article rewritten into English with a passing score. Same lesson
   `runSocialAdapter` already carries: this model attends to the user turn.
+- **Root cause, found 2026-12-10: the workhorse never received ANY system
+  prompt.** `llmCall` sent `system_prompt` / `max_tokens`; Gemini on Replicate
+  takes `system_instruction` / `max_output_tokens`, and Replicate silently
+  drops fields a model doesn't declare. The writer's brief, voice, samples,
+  editorial rules and output delimiters all sit in its system prompt: 0 of 74
+  articles in the prior 90 days opened with their brief's hook. Every "this
+  model ignores the system prompt" lesson in this file was this bug.
+  `replicateInput` (lib/llm) now maps fields per model family. Gemini is sent
+  NO output cap on purpose: callers' caps never applied, and Gemini 3 Pro's
+  always-on reasoning may count against `max_output_tokens`. Keep hard rules
+  in the user prompt anyway — the user turn is still where they're safest.
 - **`languageVerdict` is the check that doesn't trust a prompt.** Script-based,
   deliberately conservative (returns `unsure` rather than guessing), it drives
   one enforced redraft in `generate.ts` and then a `WRONG_LANGUAGE` validator

@@ -486,9 +486,12 @@ export async function runSocialAdapter(
   const lg = language(lang);
   const system = `You adapt articles into native social posts. Voice: ${voice.persona}. ${voice.tone}.`;
 
-  // Task + format spec live in the USER prompt (the manager's proven pattern):
-  // the Replicate workhorse model has been observed ignoring system_prompt and
-  // "reviewing" a bare article conversationally instead of adapting it.
+  // Task + format spec live in the USER prompt (the manager's proven pattern).
+  // The workhorse was seen "reviewing" a bare article conversationally instead
+  // of adapting it because it never received the system prompt at all: Gemini
+  // takes `system_instruction`, and llmCall sent `system_prompt` until
+  // 2026-12-10 (lib/llm replicateInput). The user turn is still the safer
+  // place for the task.
   const user = `ARTICLE TITLE: ${article.title}
 
 ARTICLE BODY:
