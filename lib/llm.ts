@@ -20,13 +20,7 @@ const replicate = new Replicate({ auth: process.env.REPLICATE_API_TOKEN });
  * default below, also catches an id set through REPLICATE_MODEL in Vercel, so
  * the fix doesn't wait on someone editing an env var.
  *
- * The successor keeps the request shape identical (same input fields), so
- * output should match what the retired model produced. NOTE the fields
- * themselves: Gemini on Replicate documents `system_instruction` and
- * `max_output_tokens`, while llmCall sends `system_prompt` and `max_tokens` —
- * which is very likely why writer.ts and chat.ts record this model "ignoring
- * the system prompt". Correcting that changes every output and belongs in its
- * own change, not in an outage fix.
+ * Input field names differ by family: see replicateInput below.
  */
 export const RETIRED_MODELS: Record<string, `${string}/${string}`> = {
   'google/gemini-3.1-pro': 'google/gemini-3-pro',
@@ -38,6 +32,57 @@ export function resolveModel(id: string): `${string}/${string}` {
 }
 
 export const MODEL = resolveModel(process.env.REPLICATE_MODEL ?? 'google/gemini-3-pro');
+
+/**
+ * The input for one Replicate prediction, in the field names the model's
+ * FAMILY accepts. Pure.
+ *
+ * WHY THIS EXISTS. Until 2026-12-10 every call sent `system_prompt` and
+ * `max_tokens`, the field names Replicate's Llama and Anthropic models use.
+ * Google's models take `system_instruction` and `max_output_tokens`, and
+ * Replicate drops a field the model doesn't declare without an error. So
+ * grove's workhorse never saw a single system prompt. The writer's is where
+ * it hurt most: the brief (title, angle, hook, must-include details, FAQ
+ * questions), the business, the brand voice and its sample excerpts, every
+ * editorial rule and the output delimiters all live there, and 0 of 74
+ * articles in the 90 days before the fix opened with their brief's hook,
+ * though the user prompt says "open with the hook line verbatim". The model
+ * wrote from the research sources alone. The comments in writer.ts and
+ * chat.ts about this model "ignoring system_prompt" were this bug, and so was
+ * every lesson that moved instructions into the user prompt. Those
+ * placements stay: the user turn is still where a hard rule is safest.
+ *
+ * NO OUTPUT CAP FOR GEMINI, deliberately. The caps callers pass were never
+ * applied (Replicate's default is 65,535), and turning them on now would be a
+ * second behaviour change hiding inside this one. Worse, Gemini 3 Pro always
+ * reasons before answering (it cannot be switched off) and Google's own forum
+ * reports that reasoning counts against `max_output_tokens`, so a cap sized
+ * for the visible answer, like the cover prompt's 320, can come back empty.
+ * Measured visible outputs do fit their caps (articles p90 ~1.7k tokens vs
+ * 4,000; plans max ~3.2k vs 9,000), so nothing was ever relying on them. The
+ * per-call timeout is what bounds a runaway.
+ */
+export function replicateInput(
+  model: string,
+  opts: { system: string; user: string; maxTokens?: number; temperature: number },
+): Record<string, unknown> {
+  const system = opts.system?.trim() ? opts.system : undefined;
+  if (model.startsWith('google/')) {
+    return {
+      prompt: opts.user,
+      ...(system ? { system_instruction: system } : {}),
+      temperature: opts.temperature,
+    };
+  }
+  // Replicate's Llama and Anthropic models, and the shape every call used to
+  // send — so an unknown family keeps the old behaviour.
+  return {
+    prompt: opts.user,
+    ...(system ? { system_prompt: system } : {}),
+    max_tokens: opts.maxTokens ?? 4000,
+    temperature: opts.temperature,
+  };
+}
 
 /** What one call spent. Nulls mean "the provider didn't say", not "zero". */
 export type LlmUsage = {
@@ -118,19 +163,15 @@ export async function llmCall(opts: {
   model?: `${string}/${string}`;
   timeoutMs?: number;
 }): Promise<{ text: string; usage: LlmUsage }> {
-  const input: Record<string, unknown> = {
-    prompt: opts.user,
-    system_prompt: opts.system,
-    max_tokens: opts.maxTokens ?? 4000,
-    temperature: 0.6,
-  };
+  const model = resolveModel(opts.model ?? MODEL);
+  const input = replicateInput(model, { ...opts, temperature: 0.6 });
 
   // Hard 120s ceiling per call. Without this, Vercel's parent function can
   // hang past 300s if Replicate stalls, leaving posts stuck in 'writing'.
   const TIMEOUT_MS = opts.timeoutMs ?? 120_000;
 
   const prediction = await replicate.predictions.create({
-    model: resolveModel(opts.model ?? MODEL),
+    model,
     input,
     stream: false,
   } as any);
@@ -162,11 +203,11 @@ export async function llmCall(opts: {
     // "no JSON braces", with the model already billed. Failing here is what
     // lets the fallback do its job.
     throw new Error(
-      `Replicate returned unusable output from ${opts.model ?? MODEL} ` +
+      `Replicate returned unusable output from ${model} ` +
       `(shape: ${describeOutputShape(finished.output)})`,
     );
   }
-  const usage = usageFrom(finished, opts.model ?? MODEL, {
+  const usage = usageFrom(finished, model, {
     promptChars: (opts.system?.length ?? 0) + (opts.user?.length ?? 0),
     outputChars: text.length,
   });
@@ -417,9 +458,7 @@ export async function strategyLlmCall(opts: {
 // generation. Typically responds in 3–6s vs 15–60s for the main model.
 // Falls back gracefully: caller should handle null return.
 
-const FAST_MODEL = (
-  process.env.REPLICATE_FAST_MODEL ?? 'meta/llama-3.2-3b-instruct'
-) as `${string}/${string}`;
+const FAST_MODEL = resolveModel(process.env.REPLICATE_FAST_MODEL ?? 'meta/llama-3.2-3b-instruct');
 
 export async function fastLlmCall(opts: {
   system: string;
@@ -428,12 +467,7 @@ export async function fastLlmCall(opts: {
 }): Promise<{ text: string }> {
   const out = await Promise.race([
     replicate.run(FAST_MODEL, {
-      input: {
-        prompt: opts.user,
-        system_prompt: opts.system,
-        max_tokens: opts.maxTokens ?? 512,
-        temperature: 0.7,
-      },
+      input: replicateInput(FAST_MODEL, { ...opts, maxTokens: opts.maxTokens ?? 512, temperature: 0.7 }),
     }),
     new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('fast LLM timeout')), 30_000)

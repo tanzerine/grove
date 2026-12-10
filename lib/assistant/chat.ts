@@ -10,8 +10,9 @@
  * HARD RULE: the model must never claim it can't see the owner's data — the
  * signals block IS their analytics. Three layers enforce it, because prompt
  * text alone demonstrably wasn't enough:
- *   1. the data rides in the USER prompt (not only system_prompt, which a
- *      provider adapter may drop or de-weight),
+ *   1. the data rides in the USER prompt (not only the system prompt, which
+ *      the workhorse never received before 2026-12-10, see lib/llm
+ *      replicateInput),
  *   2. sanitizeHistory() strips old "I can't see your data" agent turns so
  *      the model can't imitate its own past mistake, and
  *   3. guardReply() replaces any disclaimer that still slips through with
