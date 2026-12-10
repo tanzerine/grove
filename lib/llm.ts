@@ -10,7 +10,34 @@ import { record } from './cost-meter';
 
 const replicate = new Replicate({ auth: process.env.REPLICATE_API_TOKEN });
 
-export const MODEL = (process.env.REPLICATE_MODEL ?? 'google/gemini-3.1-pro') as `${string}/${string}`;
+/**
+ * Model ids Replicate has retired, mapped to their successors.
+ *
+ * Replicate retires a model without notice and answers 410 Gone from then on:
+ * google/gemini-3.1-pro did on 2026-12-09 at ~18:30 UTC, and since it was the
+ * workhorse, every LLM call in grove failed with it — writer, manager,
+ * customer profile, strategist. Mapping here, rather than only changing the
+ * default below, also catches an id set through REPLICATE_MODEL in Vercel, so
+ * the fix doesn't wait on someone editing an env var.
+ *
+ * The successor keeps the request shape identical (same input fields), so
+ * output should match what the retired model produced. NOTE the fields
+ * themselves: Gemini on Replicate documents `system_instruction` and
+ * `max_output_tokens`, while llmCall sends `system_prompt` and `max_tokens` —
+ * which is very likely why writer.ts and chat.ts record this model "ignoring
+ * the system prompt". Correcting that changes every output and belongs in its
+ * own change, not in an outage fix.
+ */
+export const RETIRED_MODELS: Record<string, `${string}/${string}`> = {
+  'google/gemini-3.1-pro': 'google/gemini-3-pro',
+};
+
+/** A model id with any retired id swapped for its successor. Pure. */
+export function resolveModel(id: string): `${string}/${string}` {
+  return (RETIRED_MODELS[id] ?? id) as `${string}/${string}`;
+}
+
+export const MODEL = resolveModel(process.env.REPLICATE_MODEL ?? 'google/gemini-3-pro');
 
 /** What one call spent. Nulls mean "the provider didn't say", not "zero". */
 export type LlmUsage = {
@@ -103,7 +130,7 @@ export async function llmCall(opts: {
   const TIMEOUT_MS = opts.timeoutMs ?? 120_000;
 
   const prediction = await replicate.predictions.create({
-    model: opts.model ?? MODEL,
+    model: resolveModel(opts.model ?? MODEL),
     input,
     stream: false,
   } as any);
@@ -218,9 +245,7 @@ const loggedMetricShape = new Set<string>();
 // call is well under a dollar; ≤7 calls/domain/month keeps it a rounding error
 // next to article generation.
 
-const STRATEGY_MODEL = (
-  process.env.REPLICATE_STRATEGY_MODEL ?? 'anthropic/claude-opus-4.7'
-) as `${string}/${string}`;
+const STRATEGY_MODEL = resolveModel(process.env.REPLICATE_STRATEGY_MODEL ?? 'anthropic/claude-opus-4.7');
 
 // Opus needs real wall-clock time to finish (~3-4 min for a full plan). When
 // the caller's budget is too tight for it to complete, attempting Opus just

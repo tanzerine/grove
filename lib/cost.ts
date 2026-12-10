@@ -28,6 +28,10 @@
 export type ModelPrice = { inputPerMTok: number; outputPerMTok: number };
 
 export const MODEL_PRICES: Record<string, ModelPrice> = {
+  // The workhorse since 2026-12-10, when Replicate retired 3.1 Pro (lib/llm
+  // RETIRED_MODELS). Prompts ≤200k tokens; above that it is $4 / $18.
+  'google/gemini-3-pro': { inputPerMTok: 2.0, outputPerMTok: 12.0 },
+  // Retired 2026-12-09; kept so costs already recorded against it still price.
   'google/gemini-3.1-pro': { inputPerMTok: 1.25, outputPerMTok: 10.0 },
   'anthropic/claude-opus-4.7': { inputPerMTok: 15.0, outputPerMTok: 75.0 },
   'meta/llama-3.2-3b-instruct': { inputPerMTok: 0.015, outputPerMTok: 0.025 },
