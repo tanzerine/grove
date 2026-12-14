@@ -4,9 +4,9 @@ import { rewriteImgsToCdn } from '@/lib/image-cdn';
 import Image from 'next/image';
 import { stripLeadingH1, stripLeadingCoverImage } from '@/lib/article-body';
 import { extractFaq } from '@/lib/faq';
-import { jsonLdScript, blogHomeUrl, blogPostUrl, blogLinkBase, canonicalBaseFor, servedBlogBaseFor, buildArticleGraph } from '@/lib/seo';
+import { jsonLdScript, blogHomeUrl, blogPostUrl, blogLinkBase, canonicalBaseFor, servedBlogBaseFor, buildArticleGraph, appBase } from '@/lib/seo';
 import { pickRelated } from '@/lib/related-posts';
-import { injectInternalLinks } from '@/lib/internal-links';
+import { injectInternalLinks, repairInternalLinks } from '@/lib/internal-links';
 import { genreFor, authorFor, authorIsOrg } from '@/lib/blog-genre';
 import { sameAsFor } from '@/lib/org-identity';
 import { languageForDomain, readMinutes, contentLength } from '@/lib/language';
@@ -139,7 +139,15 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
   // This page renders the cover in its own <figure>, so the copy the pipeline
   // injected into the body would show twice.
   const bodyMd = stripLeadingCoverImage(stripLeadingH1(p.body_md ?? ''), p.cover_image_url);
-  const { body: linkedMd } = injectInternalLinks(bodyMd, siblings ?? [], prefix);
+  // Every published slug (not just the 24 siblings above), so a link the
+  // writer made up for an older post can be pointed at the real one. Without
+  // this, invented addresses like /how-to-cite-chatgpt rendered as 404s.
+  const { data: allPublished } = await sb
+    .from('posts').select('slug,title')
+    .eq('domain_id', domain.id).eq('status', 'published')
+    .order('published_at', { ascending: false }).limit(2000);
+  const { body: repairedMd } = repairInternalLinks(bodyMd, allPublished ?? [], prefix, [appBase()]);
+  const { body: linkedMd } = injectInternalLinks(repairedMd, siblings ?? [], prefix);
   // Body images (injected cover + inline illustrations) are Supabase Storage
   // URLs; rewrite them through Vercel's image CDN so pageviews don't drain
   // Supabase egress. Runs AFTER sanitization (mdToHtml) on our own origin only.
