@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { keyphrases, injectInternalLinks, type LinkTarget } from '../lib/internal-links';
+import { keyphrases, injectInternalLinks, repairInternalLinks, resolveSlug, type LinkTarget } from '../lib/internal-links';
 
 const BASE = '/b/demo';
 const t = (slug: string, title: string): LinkTarget => ({ slug, title });
@@ -116,5 +116,69 @@ describe('injectInternalLinks', () => {
     expect(added).toHaveLength(1);
     expect(out).toContain('`brew filter coffee`');
     expect(out).toContain('[brew filter coffee](/b/demo/brew)');
+  });
+});
+
+describe('repairInternalLinks', () => {
+  // the eight links Search Console reported as 404 on trygroveai.com, 2026-12-14
+  const posts: LinkTarget[] = [
+    'how-to-get-cited-by-chatgpt-and-why-it-matters-more-than-backlinks',
+    'the-ai-content-quality-rubric-6-signals-our-autonomous-agent-scores-every-draft',
+    'grove-ai-review-what-it-actually-does-what-it-doesn-t-and-who-should-buy-it',
+    'the-5-minute-grove-ai-demo-from-one-line-embed-to-autonomous-blog',
+    'grove-ai-review-how-it-condenses-3-months-of-seo-work-into-one-week',
+    'why-most-keyword-clustering-software-is-bloated-and-how-i-bypass-it-entirely',
+  ].map((slug) => ({ slug, title: null }));
+  const run = (body: string, base = '/blog') =>
+    repairInternalLinks(body, posts, base, ['https://trygroveai.com']);
+
+  it.each([
+    ['/how-to-cite-chatgpt', '/blog/how-to-get-cited-by-chatgpt-and-why-it-matters-more-than-backlinks'],
+    ['https://trygroveai.com/how-to-get-cited-by-chatgpt', '/blog/how-to-get-cited-by-chatgpt-and-why-it-matters-more-than-backlinks'],
+    ['/ai-content-quality-rubric', '/blog/the-ai-content-quality-rubric-6-signals-our-autonomous-agent-scores-every-draft'],
+    ['/the-5-minute-grove-ai-demo', '/blog/the-5-minute-grove-ai-demo-from-one-line-embed-to-autonomous-blog'],
+    ['/grove-ai-review-how-it-condenses-3-months-of-seo-work-into-one-week', '/blog/grove-ai-review-how-it-condenses-3-months-of-seo-work-into-one-week'],
+    ['/blog/why-most-keyword-clustering-software-is-bloated', '/blog/why-most-keyword-clustering-software-is-bloated-and-how-i-bypass-it-entirely'],
+    ['/grove-ai-review', '/blog/grove-ai-review-what-it-actually-does-what-it-doesn-t-and-who-should-buy-it'],
+    ['/blog/grove-ai-review', '/blog/grove-ai-review-what-it-actually-does-what-it-doesn-t-and-who-should-buy-it'],
+  ])('rewrites %s to a real post', (from, to) => {
+    const { body, fixed } = run(`See [this post](${from}) for more.`);
+    expect(body).toBe(`See [this post](${to}) for more.`);
+    expect(fixed).toEqual([{ from, to }]);
+  });
+
+  it('leaves correct links, external links, images and code alone', () => {
+    const body = [
+      'A [good link](/blog/the-5-minute-grove-ai-demo-from-one-line-embed-to-autonomous-blog).',
+      'A [source](https://example.com/how-to-cite-chatgpt).',
+      '![cover](/how-to-cite-chatgpt)',
+      'Sign up at [Grove AI](https://trygroveai.com).',
+      '```',
+      '[x](/how-to-cite-chatgpt)',
+      '```',
+    ].join('\n');
+    const { body: out, fixed } = run(body);
+    expect(out).toBe(body);
+    expect(fixed).toHaveLength(0);
+  });
+
+  it('unlinks a dead link under the blog base but keeps its text', () => {
+    const { body, fixed } = run('Read [the old guide](/blog/totally-unrelated-topic) here.');
+    expect(body).toBe('Read the old guide here.');
+    expect(fixed).toEqual([{ from: '/blog/totally-unrelated-topic', to: null }]);
+  });
+
+  it('leaves an unmatched root-level path alone (may be a page on the site)', () => {
+    const body = 'See [pricing](/pricing).';
+    expect(run(body).body).toBe(body);
+  });
+
+  it('keeps a fragment and works with an absolute blog base', () => {
+    const { body } = run('[x](/how-to-cite-chatgpt#faq)', 'https://demo.blogs.test');
+    expect(body).toBe('[x](https://demo.blogs.test/how-to-get-cited-by-chatgpt-and-why-it-matters-more-than-backlinks#faq)');
+  });
+
+  it('does not guess from a single word', () => {
+    expect(resolveSlug('grove', posts)).toBeNull();
   });
 });

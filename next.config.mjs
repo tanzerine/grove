@@ -16,6 +16,24 @@ const nextConfig = {
   // mismatch from silently shipping again. ESLint stays non-blocking.
   typescript: { ignoreBuildErrors: false },
   eslint: { ignoreDuringBuilds: true },
+  // Addresses the writer invented for posts on grove's own blog. Search
+  // Console reported all eight as 404 on 2026-12-14. The post bodies were
+  // corrected and lib/internal-links repairs such links at render time, but
+  // Google already has these URLs, so each one points at the post it meant.
+  async redirects() {
+    const own = [{ type: 'host', value: 'trygroveai.com' }];
+    const to = (slug) => `/blog/${slug}`;
+    return [
+      ['/how-to-cite-chatgpt', 'how-to-get-cited-by-chatgpt-and-why-it-matters-more-than-backlinks'],
+      ['/how-to-get-cited-by-chatgpt', 'how-to-get-cited-by-chatgpt-and-why-it-matters-more-than-backlinks'],
+      ['/ai-content-quality-rubric', 'the-ai-content-quality-rubric-6-signals-our-autonomous-agent-scores-every-draft'],
+      ['/grove-ai-review', 'grove-ai-review-what-it-actually-does-what-it-doesn-t-and-who-should-buy-it'],
+      ['/blog/grove-ai-review', 'grove-ai-review-what-it-actually-does-what-it-doesn-t-and-who-should-buy-it'],
+      ['/the-5-minute-grove-ai-demo', 'the-5-minute-grove-ai-demo-from-one-line-embed-to-autonomous-blog'],
+      ['/grove-ai-review-how-it-condenses-3-months-of-seo-work-into-one-week', 'grove-ai-review-how-it-condenses-3-months-of-seo-work-into-one-week'],
+      ['/blog/why-most-keyword-clustering-software-is-bloated', 'why-most-keyword-clustering-software-is-bloated-and-how-i-bypass-it-entirely'],
+    ].map(([source, slug]) => ({ source, destination: to(slug), permanent: true, has: own }));
+  },
   async rewrites() {
     return [
       // OAuth discovery for the MCP endpoint (RFC 9728). Served from a normal
