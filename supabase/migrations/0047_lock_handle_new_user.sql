@@ -1,0 +1,11 @@
+-- handle_new_user() (0001_init) is the auth.users AFTER INSERT trigger that
+-- seeds each new account's subscriptions row. It is SECURITY DEFINER, and
+-- Postgres grants EXECUTE on new functions to PUBLIC by default, so anyone
+-- holding the anon key could call it through PostgREST at
+-- /rest/v1/rpc/handle_new_user (Supabase advisor lints 0028/0029).
+--
+-- Nothing should call it directly. The trigger keeps working: Postgres checks
+-- EXECUTE on a trigger function only when the trigger is created, never when
+-- it fires, and the function still runs with its owner's rights on signup.
+-- Same pattern as bump_user_activity in 0019.
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
