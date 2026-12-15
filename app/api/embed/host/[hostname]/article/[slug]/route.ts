@@ -16,6 +16,7 @@ import { crawlableArticleUrl } from '@/lib/embed-seo';
 import { extractFaq } from '@/lib/faq';
 import { embedTheme, brandingPayload, resolveBranding, type EmbedTheme } from '@/lib/blog-theme';
 import { resolveBlogDomain } from '@/lib/blog-domain';
+import { findRedirectTarget } from '@/lib/post-redirect';
 
 export async function GET(_req: Request, ctx: { params: Promise<{ hostname: string; slug: string }> }) {
   const { hostname: raw, slug } = await ctx.params;
@@ -54,8 +55,14 @@ export async function GET(_req: Request, ctx: { params: Promise<{ hostname: stri
     .maybeSingle();
 
   if (!post) {
+    // A retired duplicate (migration 0047) names the post it was merged into,
+    // so the customer's page can 301 there. Still a 404 for consumers that
+    // don't read `moved_to`, so nothing that worked before changes.
+    const movedTo = await findRedirectTarget(sb, domain.id, slug);
     return NextResponse.json(
-      { error: 'article not found or not published' },
+      movedTo
+        ? { error: 'article moved', moved_to: movedTo }
+        : { error: 'article not found or not published' },
       { status: 404, headers: { 'access-control-allow-origin': '*' } }
     );
   }

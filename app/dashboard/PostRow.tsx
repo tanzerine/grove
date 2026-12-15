@@ -116,6 +116,7 @@ export default function PostRow({ p, score, blogBase }: { p: any; score?: { over
     p.status === 'published' ? <>Live{p.published_at ? <> · <LocalTime iso={p.published_at} withTime={false} /></> : ''}{typeof p.reads === 'number' ? ` · ${p.reads} reads` : ''}</> :
     p.status === 'scheduled' ? (p.scheduled_at ? <>{t('Publishes')} <LocalTime iso={p.scheduled_at} /></> : 'Scheduled') :
     p.status === 'review' ? <>{p.validation?.stats?.word_count ?? '—'} words · ready for you</> :
+    p.status === 'retired' ? (p.redirect_to ? `Merged into /${p.redirect_to}` : 'Retired') :
     stuck ? `Stuck at ${p.status} for ${Math.round(ageMin)}m — click Retry` :
     p.status === 'failed' ? `Failed${failedAt ? ` at ${failedAt}` : ''}: ${String(errorMsg).slice(0, 60)}` :
     currentStep ? currentStep :
