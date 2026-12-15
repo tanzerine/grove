@@ -11,7 +11,8 @@ import { genreFor, authorFor, authorIsOrg } from '@/lib/blog-genre';
 import { sameAsFor } from '@/lib/org-identity';
 import { languageForDomain, readMinutes, contentLength } from '@/lib/language';
 import { blogThemeVars, resolveBranding } from '@/lib/blog-theme';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { findRedirectTarget } from '@/lib/post-redirect';
 import { buildTrackerScript } from '@/lib/analytics/tracker-script';
 
 /**
@@ -114,7 +115,13 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
   const { data: p } = await sb
     .from('posts').select('title,body_md,published_at,updated_at,meta_description,id,cover_image_url,cover_image_credit,format:research->brief->>format')
     .eq('domain_id', domain.id).eq('slug', post).eq('status', 'published').single();
-  if (!p) notFound();
+  if (!p) {
+    // A duplicate retired into another post (migration 0047) 301s to the kept
+    // one, so its links and search history carry over instead of 404ing.
+    const target = await findRedirectTarget(sb, domain.id, post);
+    if (target) permanentRedirect(`${blogLinkBase(domain, slug)}/${target}`);
+    notFound();
+  }
 
   // NOTE: `reads` is NOT incremented here. A server render fires for bots and
   // Next.js RSC prefetches too, which used to inflate the metric several-fold.
