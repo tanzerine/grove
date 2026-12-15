@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { subdomainSlugFromHost, normalizeBlogHostname, appBase, blogRootDomain, ownBlogRoute, isBot } from '@/lib/seo';
+import { subdomainSlugFromHost, normalizeBlogHostname, appBase, blogRootDomain, ownBlogRoute, blogHostRoute, isBot } from '@/lib/seo';
 import {
   FIRST_TOUCH_COOKIE, FIRST_TOUCH_MAX_AGE, encodeFirstTouch, firstTouchFrom, shouldStampFirstTouch,
 } from '@/lib/attribution';
@@ -11,20 +11,13 @@ const PROTECTED = ['/dashboard', '/onboarding'];
  *  internal /b/{slug} routes. Shared by grove's own {slug}.{root} subdomains
  *  and customer CNAME'd hostnames — the two must never diverge in path shape. */
 function rewriteBlogHost(req: NextRequest, slug: string): NextResponse {
-  const url = req.nextUrl.clone();
-  const p = url.pathname;
-
+  const route = blogHostRoute(req.nextUrl.pathname, slug);
   // same-app endpoints that must pass through untouched (tracker, assets)
-  if (p.startsWith('/api/') || p.startsWith('/_next') || p === '/favicon.ico' || p === '/embed.js') {
-    return NextResponse.next();
-  }
-  // canonicalize the internal path shape if someone lands on it directly
-  if (p === `/b/${slug}` || p.startsWith(`/b/${slug}/`)) {
-    url.pathname = p.slice(`/b/${slug}`.length) || '/';
-    return NextResponse.redirect(url, 301);
-  }
-  url.pathname = p === '/' ? `/b/${slug}` : `/b/${slug}${p}`;
-  return NextResponse.rewrite(url);
+  if (route.action === 'pass') return NextResponse.next();
+  const url = req.nextUrl.clone();
+  url.pathname = route.pathname;
+  // canonicalize /b/{slug}/* and old /blog/* links; everything else is the blog
+  return route.action === 'redirect' ? NextResponse.redirect(url, 301) : NextResponse.rewrite(url);
 }
 
 // ── customer CNAME'd hostnames → blog_slug ─────────────────────────────────
