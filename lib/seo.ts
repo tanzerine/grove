@@ -93,6 +93,41 @@ export function ownBlogRoute(pathname: string): { action: 'rewrite' | 'redirect'
   return null;
 }
 
+/**
+ * Paths on a blog host ({slug}.{root} or a customer CNAME like blog.oveners.com)
+ * that belong to the app itself, not to the blog, and must not be rewritten
+ * onto /b/{slug}/*. The root layout loads all of these on every blog page:
+ *   - /ingest/*     PostHog's same-origin proxy (next.config rewrites)
+ *   - /fonts/*, /brand/*, /landing/*   files in public/
+ *   - /icon.svg, /apple-icon.png       app/ metadata icons
+ * Rewritten, each one 404'd on every page view of every hosted blog.
+ */
+const BLOG_HOST_APP_PREFIXES = ['/api/', '/_next', '/ingest/', '/fonts/', '/brand/', '/landing/'];
+const BLOG_HOST_APP_FILES = new Set(['/favicon.ico', '/embed.js', '/icon.svg', '/apple-icon.png']);
+
+/**
+ * Route table for a blog host. Posts live at the host's root (/{post}), but
+ * generated articles keep linking to /blog/{post} — the path they have on the
+ * customer's main site — which 404s on the blog host. Those 301 to /{post}.
+ * A bare /blog is left alone: it can be a real post slug.
+ */
+export function blogHostRoute(
+  pathname: string,
+  slug: string,
+): { action: 'pass' } | { action: 'redirect' | 'rewrite'; pathname: string } {
+  if (BLOG_HOST_APP_FILES.has(pathname) || BLOG_HOST_APP_PREFIXES.some((pre) => pathname.startsWith(pre))) {
+    return { action: 'pass' };
+  }
+  const internal = `/b/${slug}`;
+  if (pathname === internal || pathname.startsWith(`${internal}/`)) {
+    return { action: 'redirect', pathname: pathname.slice(internal.length) || '/' };
+  }
+  if (pathname.startsWith('/blog/')) {
+    return { action: 'redirect', pathname: pathname.slice('/blog'.length).replace(/\/+$/, '') || '/' };
+  }
+  return { action: 'rewrite', pathname: pathname === '/' ? internal : `${internal}${pathname}` };
+}
+
 /** Absolute URL of a blog's home (no trailing slash). */
 export function blogHomeUrl(blogSlug: string, canonicalBase?: string | null): string {
   const base = normalizeCanonicalBase(canonicalBase);
