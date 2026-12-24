@@ -28,7 +28,7 @@ export default function AuthForm() {
   const explicitNext = sp.get('next');
   const next =
     explicitNext ??
-    (prefillDomain ? `/onboarding/about?domain=${encodeURIComponent(prefillDomain)}` : '/dashboard');
+    (prefillDomain ? `/onboarding/domain?domain=${encodeURIComponent(prefillDomain)}` : '/dashboard');
 
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');

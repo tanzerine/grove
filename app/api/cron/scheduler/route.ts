@@ -41,6 +41,7 @@ import { generatePost } from '@/lib/pipeline/generate';
 import { pickQueuedFairly } from '@/lib/pipeline/drain-order';
 import { runSocialAdapter } from '@/lib/pipeline/writer';
 import { seedLog } from '@/lib/pipeline/log';
+import { nextRequeue } from '@/lib/pipeline/requeue';
 import { runCoverForPost } from '@/lib/pipeline/cover-image';
 import {
   GSC_RESERVE_MS,
@@ -479,7 +480,7 @@ export async function GET(req: Request) {
       .update({ status: 'researching', generation_log: seedLog() })
       .eq('id', p.id)
       .eq('status', 'queued')
-      .select('id')
+      .select('id, validation')
       .maybeSingle();
     if (!claimed) continue; // another tick (or a manual run) took it
 
@@ -514,7 +515,15 @@ export async function GET(req: Request) {
       }
     } catch (e: any) {
       if (ownerId) await releaseQuota(ownerId);
-      await sb.from('posts').update({ status: 'failed', validation: { error: String(e?.message ?? e) } }).eq('id', p.id);
+      const error = String(e?.message ?? e);
+      // A provider blip goes back in the queue for a later tick, a bounded
+      // number of times; anything else is a real failure.
+      const requeues = nextRequeue(error, (claimed as any).validation);
+      await sb.from('posts').update(
+        requeues === null
+          ? { status: 'failed', validation: { error } }
+          : { status: 'queued', validation: { error, requeues } },
+      ).eq('id', p.id);
     }
   }
 

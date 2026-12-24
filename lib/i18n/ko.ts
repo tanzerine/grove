@@ -1266,8 +1266,8 @@ export const KO: Record<string, string> = {
   /* ── onboarding · domain ─────────────────────────────────────────────── */
   'Step 1 of 2': '2단계 중 1단계',
   'Enter your domain': '도메인을 입력하세요',
-  'One field. We’ll handle the rest. Use a domain you control — the next step verifies ownership via DNS or a meta tag.':
-    '한 칸만 채우면 나머지는 저희가 처리합니다. 직접 관리하는 도메인을 입력해 주세요. 다음 단계에서 DNS나 메타 태그로 소유권을 확인합니다.',
+  'Paste your site’s address. You can prove you own it on the next screen, or skip that and come back later.':
+    '사이트 주소를 붙여넣으세요. 소유권 확인은 다음 화면에서 하거나, 건너뛰고 나중에 해도 됩니다.',
   'Failed to create domain': '도메인을 등록하지 못했어요',
   'Your existing sites keep running. {plan} adds room for this one.':
     '기존 사이트는 그대로 운영됩니다. {plan} 플랜이면 이 사이트까지 추가할 수 있어요.',
@@ -1311,8 +1311,8 @@ export const KO: Record<string, string> = {
   'Checking all methods…': '모든 방법을 확인하는 중…',
   'I added it — verify now': '추가했어요 — 지금 확인',
   'Not verified yet — try again in a minute.': '아직 확인되지 않았어요. 잠시 후 다시 시도해 주세요.',
-  'Don’t have DNS access right now? {skip} You can already queue topics and watch Grove write — autopilot publishing stays paused until you verify.':
-    '지금 DNS에 접근할 수 없나요? {skip} 주제를 미리 등록해 두고 Grove가 글 쓰는 과정을 볼 수 있어요. 자동 발행은 확인이 끝날 때까지 멈춰 있습니다.',
+  'Don’t have DNS access right now? {skip} You can look around and see the topics Grove found for your site. Writing starts once you verify.':
+    '지금 DNS에 접근할 수 없나요? {skip} 먼저 둘러보면서 Grove가 찾은 주제를 확인할 수 있어요. 글쓰기는 소유권 확인이 끝나면 시작됩니다.',
   'Skip for now →': '나중에 하기 →',
 
   /* ── onboarding · MCP offer ──────────────────────────────────────────── */

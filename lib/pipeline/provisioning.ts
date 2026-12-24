@@ -3,16 +3,13 @@
  *   1. Deep-crawl the site and store a rich SiteProfile JSON
  *   2. Enqueue a first "intro" post topic
  *
- * Fire-and-forget on Vercel — must not block the verify response.
+ * Slow (crawl + LLM): the caller runs it in Next's after() so it neither blocks
+ * the verify response nor dies with it.
  */
 import { supabaseAdmin } from '../supabase/admin';
 import { profileSite } from './site-profile';
 
-export async function kickoffProvisioning(domainId: string) {
-  setTimeout(() => provisionInner(domainId).catch(console.error), 0);
-}
-
-async function provisionInner(domainId: string) {
+export async function provisionDomain(domainId: string) {
   const sb = supabaseAdmin();
   const { data: domain } = await sb.from('domains').select('*').eq('id', domainId).single();
   if (!domain) return;
