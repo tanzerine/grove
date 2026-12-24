@@ -10,21 +10,17 @@
  */
 import { NextResponse } from 'next/server';
 import { ingestEvent, type IngestEvent } from '@/lib/analytics/track';
+import { trackCorsHeaders } from '@/lib/analytics/cors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'content-type',
-};
-
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS });
+export async function OPTIONS(req: Request) {
+  return new NextResponse(null, { status: 204, headers: trackCorsHeaders(req.headers.get('origin')) });
 }
 
 export async function POST(req: Request) {
+  const CORS = trackCorsHeaders(req.headers.get('origin'));
   let body: any;
   try { body = await req.json(); }
   catch { return NextResponse.json({ ok: false }, { status: 400, headers: CORS }); }

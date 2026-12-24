@@ -50,10 +50,11 @@ function OnboardInner() {
       <div className="gv-onb-in" style={{ maxWidth: 520 }}>
         <span className="gv-onb-eyebrow">{t('Step 1 of 2')}</span>
         <h1 className="gv-onb-title" style={{ fontSize: 'clamp(30px, 8vw, 44px)' }}>{t('Enter your domain')}</h1>
-        <p className="gv-onb-lede">{t('One field. We’ll handle the rest. Use a domain you control — the next step verifies ownership via DNS or a meta tag.')}</p>
+        <p className="gv-onb-lede">{t('Paste your site’s address. You can prove you own it on the next screen, or skip that and come back later.')}</p>
         <form onSubmit={go} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 24, background: 'var(--gv-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: '6px 6px 6px 14px' }}>
           <span style={{ color: 'var(--gv-faint)', fontFamily: 'DM Mono, monospace', fontSize: 14 }}>https://</span>
           <input value={host} onChange={(e) => setHost(e.target.value)} placeholder="yourdomain.com"
+            autoFocus autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url" aria-label={t('Enter your domain')}
             style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', color: 'var(--gv-ink)', fontSize: 16, padding: '10px 4px', fontFamily: 'inherit' }} />
           <button className="gv-onb-btn" style={{ padding: '10px 16px', fontSize: 14, whiteSpace: 'nowrap' }} disabled={busy}>{busy ? '…' : t('Continue →')}</button>
         </form>

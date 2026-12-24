@@ -81,7 +81,7 @@ describe('the domain step renders in Korean', () => {
   it('translates the step marker, the title and the lede', () => {
     expect(ko).toContain(KO['Step 1 of 2']);
     expect(ko).toContain(KO['Enter your domain']);
-    expect(ko).toContain(KO['One field. We’ll handle the rest. Use a domain you control — the next step verifies ownership via DNS or a meta tag.']);
+    expect(ko).toContain(KO['Paste your site’s address. You can prove you own it on the next screen, or skip that and come back later.']);
   });
 });
 

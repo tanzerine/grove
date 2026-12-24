@@ -138,6 +138,21 @@ export function makeBlogSlug(host: string) {
   return `${base.slice(0, 30)}-${suffix}`;
 }
 
+/**
+ * The bare hostname in whatever the owner typed or pasted. People paste the
+ * address bar, so a scheme, path, query, port, stray space or capital letter is
+ * normal input: this used to strip only a lowercase scheme and one trailing
+ * slash, and `https://acme.com/blog` was rejected as malformed on the very
+ * first screen after sign-up.
+ */
 export function normalizeHost(input: string) {
-  return input.replace(/^https?:\/\//, '').replace(/\/$/, '').trim().toLowerCase();
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+    .split(/[/?#]/)[0]
+    .replace(/^.*@/, '')
+    .replace(/:\d*$/, '')
+    .replace(/\.+$/, '')
+    .trim();
 }

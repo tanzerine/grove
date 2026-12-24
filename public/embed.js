@@ -135,12 +135,14 @@
     if (!sid) { sid = Math.random().toString(36).slice(2) + Date.now().toString(36); try { sessionStorage.setItem('gv_sid', sid); } catch (e) {} }
     var utm = {};
     try { var q = new URLSearchParams(location.search); ['source', 'medium', 'campaign'].forEach(function (k) { var v = q.get('utm_' + k); if (v) utm['utm_' + k] = v; }); } catch (e) {}
+    // text/plain, not application/json: it needs no CORS preflight, which a
+    // closing page often has no time to finish. The API parses the body as JSON.
     function post(extra) {
       var b = {}; for (var k in utm) b[k] = utm[k];
       b.post_id = postId; b.domain_id = domainId; b.session_id = sid; b.referrer = document.referrer || undefined;
       for (var k2 in extra) b[k2] = extra[k2];
       var body = JSON.stringify(b);
-      try { if (navigator.sendBeacon) { navigator.sendBeacon(ep, new Blob([body], { type: 'application/json' })); return; } } catch (e) {}
+      try { if (navigator.sendBeacon) { navigator.sendBeacon(ep, new Blob([body], { type: 'text/plain' })); return; } } catch (e) {}
       try { fetch(ep, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body, keepalive: true }).catch(function () {}); } catch (e) {}
     }
     post({ type: 'view' });

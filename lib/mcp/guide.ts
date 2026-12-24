@@ -43,7 +43,8 @@ export function groveBeacon({ postId, domainId, endpoint = '${appBase}/api/track
       referrer: document.referrer || undefined, ...extra,
     });
     // sendBeacon survives the page unloading; fetch is the fallback.
-    if (navigator.sendBeacon) navigator.sendBeacon(endpoint, new Blob([body], { type: 'application/json' }));
+    // text/plain on purpose: cross-origin JSON needs a CORS preflight.
+    if (navigator.sendBeacon) navigator.sendBeacon(endpoint, new Blob([body], { type: 'text/plain' }));
     else fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
   };
   post({ type: 'view' });

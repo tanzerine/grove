@@ -93,7 +93,7 @@ export async function getOnboarding(sb: SupabaseClient, domain: ActiveDomain): P
       id: 'verify_domain', n: 1,
       title: 'Verify your domain',
       desc: 'Add the DNS record so grove can publish to your site.',
-      href: '/onboarding/verify',
+      href: id ? `/onboarding/verify?domain=${id}` : '/onboarding/domain',
       done: verified,
     },
     {

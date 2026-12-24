@@ -622,6 +622,16 @@ Other key surfaces:
   preview or after deploy — and say which of the two you actually did.
 - Public blog pages cache the feed ~5 min (`revalidate: 300` / CDN s-maxage). After
   a deploy, allow a few minutes before concluding a change didn't work.
+- **`/api/track` must echo the Origin, never `*`** (`lib/analytics/cors.ts`).
+  `sendBeacon` is always credentialed and browsers refuse a wildcard for that,
+  so every cross-origin event (embed.js, MCP customers, oveners.com/blog) was
+  dropped until 2026-12-24 while `sendBeacon` returned true. Analytics from
+  before that date undercount every surface grove doesn't serve itself.
+- **Onboarding order is domain → verify → about → mcp.** The survey used to come
+  first; 5 of the 9 sign-ups since September finished or left it and never
+  entered a domain. Keep nothing in front of the domain field.
+- A generation that fails on a provider blip is re-queued by the scheduler up to
+  `MAX_REQUEUES` times (`lib/pipeline/requeue.ts`); other errors go to `failed`.
 - `reads` feeds the strategy loop, so it's incremented for humans only (bot UAs
   filtered via `lib/seo.ts isBot`).
 - Social URLs come from `lib/seo` builders (and `lib/social/compose.blogUrlFor`

@@ -16,17 +16,30 @@ function VerifyInner() {
   const router = useRouter();
   const t = useT();
   const sp = useSearchParams();
-  const id = sp.get('domain')!;
+  const [id, setId] = useState<string | null>(sp.get('domain'));
   const [d, setD] = useState<Domain | null>(null);
   const [polling, setPolling] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [tab, setTab] = useState<'dns' | 'meta' | 'file'>('dns');
 
   useEffect(() => {
-    fetch(`/api/domains?id=${id}`).then((r) => r.json()).then(setD);
-  }, [id]);
+    // Without ?domain= (a bookmarked or older link) use the site being managed.
+    // Fetching `id=null` used to render the page with an "undefined" token.
+    (async () => {
+      if (!id) {
+        const me = await fetch('/api/domains/me').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (me?.domain?.id) setId(me.domain.id);
+        else router.replace('/onboarding/domain');
+        return;
+      }
+      const row = await fetch(`/api/domains?id=${id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (row?.verify_token) setD(row);
+      else router.replace('/onboarding/domain');
+    })();
+  }, [id, router]);
 
   async function check() {
+    if (!id) return;
     setPolling(true);
     setMsg(null);
     const r = await fetch('/api/domains/verify', {
@@ -46,10 +59,11 @@ function VerifyInner() {
         // optional. This is the activation moment worth measuring signup
         // against, so it fires here and not one screen later.
         captureClient('onboarding_completed', { domain_id: id });
-        // The one moment we know the customer has their repo open (see
-        // /onboarding/mcp). Only on a fresh verification: a returning user
-        // re-checking a domain they already cleared wants the dashboard.
-        router.replace(`/onboarding/mcp?domain=${id}`);
+        // The short survey (skips itself once answered), then the MCP offer:
+        // this is the one moment we know the customer has their repo open.
+        // Only on a fresh verification: a returning user re-checking a domain
+        // they already cleared wants the dashboard.
+        router.replace(`/onboarding/about?domain=${id}`);
         return;
       }
       router.replace('/dashboard');
@@ -150,7 +164,7 @@ function VerifyInner() {
 
         <p style={{ marginTop: 26, fontSize: 14, color: DIM, lineHeight: 1.6 }}>
           {tNodes(
-            t('Don’t have DNS access right now? {skip} You can already queue topics and watch Grove write — autopilot publishing stays paused until you verify.'),
+            t('Don’t have DNS access right now? {skip} You can look around and see the topics Grove found for your site. Writing starts once you verify.'),
             {
               skip: (
                 <a href="/dashboard" style={{ color: 'var(--gv-accent-ink)', textDecoration: 'underline' }}>

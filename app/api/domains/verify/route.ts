@@ -1,8 +1,11 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { supabaseServer } from '@/lib/supabase/server';
 import { verifyDomainOwnership } from '@/lib/verify-domain';
-import { kickoffProvisioning } from '@/lib/pipeline/provisioning';
+import { provisionDomain } from '@/lib/pipeline/provisioning';
+
+/** Covers the site crawl that runs in after(). */
+export const maxDuration = 300;
 
 const body = z.object({ id: z.string().uuid() });
 
@@ -20,6 +23,8 @@ export async function POST(req: Request) {
   if (!result.ok) return NextResponse.json({ ok: false, reason: result.reason });
 
   await sb.from('domains').update({ verified_at: new Date().toISOString() }).eq('id', domain.id);
-  await kickoffProvisioning(domain.id);
+  // after(), not a bare timer: Vercel may freeze the function once the response
+  // is sent, and the crawl + first queued topic would never happen.
+  after(() => provisionDomain(domain.id).catch((e) => console.error('[provision]', domain.id, e)));
   return NextResponse.json({ ok: true, via: result.via });
 }

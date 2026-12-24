@@ -55,8 +55,13 @@ function AboutInner() {
   const t = useT();
   const sp = useSearchParams();
 
+  // Reached from /onboarding/verify with the verified domain's id. A hostname
+  // (or nothing) means an old link from when this step came first: send those
+  // to the domain step they still need.
   const domainParam = sp.get('domain') ?? '';
-  const nextStep = `/onboarding/domain${domainParam ? `?domain=${encodeURIComponent(domainParam)}` : ''}`;
+  const nextStep = /^[0-9a-f-]{36}$/i.test(domainParam)
+    ? `/onboarding/mcp?domain=${domainParam}`
+    : `/onboarding/domain${domainParam ? `?domain=${encodeURIComponent(domainParam)}` : ''}`;
 
   const [ready, setReady] = useState(false);
   const [referral, setReferral] = useState('');
@@ -192,7 +197,8 @@ function AboutInner() {
 
         {err && <p style={{ color: 'var(--gv-red-text)', fontSize: 13, marginTop: 16 }}>{err}</p>}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 28 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 28 }}>
+          <button onClick={() => router.replace(nextStep)} disabled={busy} className="gv-onb-ghost">{t('Skip for now')}</button>
           <button onClick={submit} disabled={busy} className="gv-onb-btn">
             {busy ? t('Saving…') : t('Continue →')}
           </button>
