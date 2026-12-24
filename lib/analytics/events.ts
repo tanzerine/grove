@@ -220,6 +220,9 @@ export type EventMap = {
    *  entitlement verdict — 'not_paying' (lapsed) reads very differently from
    *  'no_subscription' (never checked out). */
   generation_blocked_unpaid: { reason: string; feature: string };
+  /** A site was verified by an account without a plan; `outcome` says whether
+   *  it got its one free article (0048) and, if not, why. */
+  first_post_granted: { outcome: string };
 };
 
 export type EventName = keyof EventMap;
@@ -286,6 +289,7 @@ const EVENT_NAME_SET = {
   quota_exhausted: true,
   rate_limited: true,
   generation_blocked_unpaid: true,
+  first_post_granted: true,
 } satisfies Record<EventName, true>;
 
 export const EVENT_NAMES = Object.keys(EVENT_NAME_SET).sort() as EventName[];

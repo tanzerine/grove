@@ -42,6 +42,7 @@ import { pickQueuedFairly } from '@/lib/pipeline/drain-order';
 import { runSocialAdapter } from '@/lib/pipeline/writer';
 import { seedLog } from '@/lib/pipeline/log';
 import { nextRequeue } from '@/lib/pipeline/requeue';
+import { domainsWithFreePost, firstPostCandidates, claimFirstPost, releaseFirstPost } from '@/lib/first-post';
 import { runCoverForPost } from '@/lib/pipeline/cover-image';
 import {
   GSC_RESERVE_MS,
@@ -307,6 +308,12 @@ export async function GET(req: Request) {
   const entitled = await entitledUserSet((verified ?? []).map((d: any) => d.user_id));
   const entitledDomains = (verified ?? []).filter((d: any) => entitled.has(d.user_id));
   const entitledDomainIds = new Set(entitledDomains.map((d: any) => d.id));
+  // Verified sites whose owner has no plan but an unused free-article grant
+  // (0048). They get one article from their queue and nothing else: no strategy
+  // rollover, no materialize, no quota. Empty when 0048 isn't applied.
+  const freeDomainIds = await domainsWithFreePost(
+    (verified ?? []).filter((d: any) => !entitled.has(d.user_id)).map((d: any) => d.id),
+  );
   // Quota is per SUBSCRIPTION, and a plan's post allowance is shared across all
   // of that owner's domains — so it's tracked per user, not per domain.
   const ownerOf = new Map<string, string>(entitledDomains.map((d: any) => [d.id, d.user_id]));
@@ -446,7 +453,8 @@ export async function GET(req: Request) {
   //    drafted by it rather than waiting an hour for the next one.
   const queuedAll = await allQueuedPosts(sb);
   const entitledQueued = (queuedAll ?? []).filter((p: any) => entitledDomainIds.has(p.domain_id));
-  const candidates = pickQueuedFairly(entitledQueued as any[], MAX_POSTS_PER_TICK);
+  const freeQueued = firstPostCandidates((queuedAll ?? []) as any[], freeDomainIds);
+  const candidates = pickQueuedFairly([...entitledQueued, ...freeQueued] as any[], MAX_POSTS_PER_TICK);
 
   let generated = 0;
   let deferred = 0;
@@ -484,6 +492,14 @@ export async function GET(req: Request) {
       .maybeSingle();
     if (!claimed) continue; // another tick (or a manual run) took it
 
+    // A free first article spends the site's grant instead of a plan's quota
+    // (ownerId is undefined for these domains, so consumeQuota is skipped).
+    const isFree = freeDomainIds.has(p.domain_id);
+    if (isFree && !(await claimFirstPost(p.domain_id, p.id))) {
+      await sb.from('posts').update({ status: 'queued' }).eq('id', p.id);
+      continue;
+    }
+
     // Reserve against the owner's plan. Claimed-but-unaffordable goes straight
     // back to the queue so it's picked up once the cycle rolls over.
     const reserved = ownerId ? await consumeQuota(ownerId) : { ok: true };
@@ -515,6 +531,7 @@ export async function GET(req: Request) {
       }
     } catch (e: any) {
       if (ownerId) await releaseQuota(ownerId);
+      if (isFree) await releaseFirstPost(p.domain_id, p.id);
       const error = String(e?.message ?? e);
       // A provider blip goes back in the queue for a later tick, a bounded
       // number of times; anything else is a real failure.

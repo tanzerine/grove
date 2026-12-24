@@ -16,6 +16,7 @@ import { unmaterializedSlots } from '@/lib/strategy/materialize';
 import DashSearch from './DashSearch';
 import type { SearchablePost } from '@/lib/post-search';
 import { getEntitlement } from '@/lib/billing';
+import { myFirstPost } from '@/lib/first-post';
 import { shareOutcome, latestChannelErrors, type ShareRecord } from '@/lib/social/health';
 import { useT } from './i18n';
 import { getT } from '@/lib/i18n/server';
@@ -98,6 +99,8 @@ export default async function OverviewPage() {
   // pipeline instead of the live one. Backend still 402s independently.
   const { data: { user } } = await sb.auth.getUser();
   const entitled = user ? (await getEntitlement(user.id, sb)).canGenerate : false;
+  // The one free article for a verified site (0048). null when there's none.
+  const freePost = !entitled && user ? await myFirstPost(sb) : null;
   const { data: posts } = await sb
     .from('posts').select('*').eq('domain_id', domain?.id).order('created_at', { ascending: false }).limit(60);
   const all = posts ?? [];
@@ -389,6 +392,14 @@ export default async function OverviewPage() {
 
         {/* Free / lapsed: the locked preview pipeline sits up top, above the
             (empty) real stats — real, personalized bait that routes to billing. */}
+        {freePost && freePost.domain_id === domain?.id && (
+          <div className="gv-card" style={{ background: 'var(--gv-card)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 16, padding: '16px 20px', marginBottom: 14, fontSize: 14, color: 'var(--gv-soft)', lineHeight: 1.6 }}>
+            {freePost.used_at && all.some((p: any) => p.id === freePost.post_id && ['review', 'scheduled', 'published'].includes(p.status))
+              ? <>{t('Your free first article is ready.')} <Link href="/dashboard/pipeline" style={{ color: ACCENT_INK, textDecoration: 'underline' }}>{t('Read it in the review queue')}</Link></>
+              : t('Grove is writing your free first article for this site. It usually appears in the review queue within an hour, and no card is needed.')}
+          </div>
+        )}
+
         {!entitled && <GhostPipeline domainId={domain?.id} hostname={domain?.hostname ?? 'your site'} />}
 
         {/* stat cards */}
