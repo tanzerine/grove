@@ -1338,6 +1338,10 @@ export const KO: Record<string, string> = {
   'Pick up to 2.': '최대 2개까지 선택하세요.',
   'Type a sentence or two…': '한두 문장으로 적어 주세요…',
   'Skip for now': '나중에 하기',
+  'Your free first article is ready.': '무료 첫 글이 준비됐어요.',
+  'Read it in the review queue': '검토 대기열에서 읽어 보기',
+  'Grove is writing your free first article for this site. It usually appears in the review queue within an hour, and no card is needed.':
+    'Grove가 이 사이트의 무료 첫 글을 쓰고 있어요. 보통 한 시간 안에 검토 대기열에 올라오고, 카드는 필요 없어요.',
   'Save and continue →': '저장하고 계속 →',
   'Failed to save': '저장하지 못했어요',
 
@@ -1599,8 +1603,8 @@ export const KO: Record<string, string> = {
   /* ── landing · pricing, FAQ, closing ─────────────────────────────────── */
   'Plans': '요금제',
   'Start free. Pay when it’s working.': '무료로 시작하고, 효과를 본 뒤에 결제하세요.',
-  'Every plan starts free — no card needed to see your first post. Cancel any time and keep everything published.':
-    '모든 플랜은 무료로 시작합니다. 첫 글을 보는 데 카드가 필요 없어요. 언제든 해지해도 발행한 글은 그대로 남습니다.',
+  'Verify your site and your first article is free — no card needed. Cancel any time and keep everything published.':
+    '사이트 소유권을 확인하면 첫 글은 무료예요. 카드는 필요 없어요. 언제든 해지해도 발행한 글은 그대로 남습니다.',
   'In their words': '고객의 말',
   'What customers actually say.': '고객이 실제로 한 말.',
   'Every quote below was written by someone running Grove on their own domain, published with their permission, and left exactly as they wrote it.':

@@ -630,6 +630,11 @@ Other key surfaces:
 - **Onboarding order is domain → verify → about → mcp.** The survey used to come
   first; 5 of the 9 sign-ups since September finished or left it and never
   entered a domain. Keep nothing in front of the domain field.
+- **One free article per verified site** (`lib/first-post.ts`, 0048). Verifying a
+  site with no plan creates a grant; the scheduler drains that site's oldest queued
+  post once, without quota, strategy or materialize. Limits live in the database
+  (unique `user_id`, unique `host_key` = host without `www.`) and every helper
+  fails closed. It is not part of `entitlementFrom`: nothing else unlocks.
 - A generation that fails on a provider blip is re-queued by the scheduler up to
   `MAX_REQUEUES` times (`lib/pipeline/requeue.ts`); other errors go to `failed`.
 - `reads` feeds the strategy loop, so it's incremented for humans only (bot UAs

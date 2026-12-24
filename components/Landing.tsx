@@ -1218,7 +1218,7 @@ export default function Landing({
             </div>
           ))}
         </div>
-        <div style={{ textAlign: 'center', fontSize: 13.5, color: '#8a8d86', lineHeight: 1.6, marginTop: 24 }}>{t('Every plan starts free — no card needed to see your first post. Cancel any time and keep everything published.')}</div>
+        <div style={{ textAlign: 'center', fontSize: 13.5, color: '#8a8d86', lineHeight: 1.6, marginTop: 24 }}>{t('Verify your site and your first article is free — no card needed. Cancel any time and keep everything published.')}</div>
       </section>
 
       {/* FAQ */}
